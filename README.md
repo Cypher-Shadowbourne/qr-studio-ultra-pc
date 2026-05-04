@@ -1,6 +1,6 @@
 # QR Studio Ultra
 
-![QR Studio Ultra hero](docs/screenshots/gallery-01.png)
+![QR Studio Ultra hero](docs/screenshots/desktop-preview-v1.0.0.png)
 
 [![Version](https://img.shields.io/badge/version-1.0.0-00E0FF)](CHANGELOG.md)
 [![Desktop](https://img.shields.io/badge/platform-Windows%20desktop-6B00FF)](#download)
@@ -28,7 +28,7 @@ src-tauri/target/x86_64-pc-windows-msvc/release/bundle/
 
 ## Screenshot
 
-![QR Studio Ultra desktop interface](docs/screenshots/gallery-01.png)
+![QR Studio Ultra desktop interface](docs/screenshots/desktop-preview-v1.0.0.png)
 
 ## Features
 
