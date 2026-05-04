@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "QR Studio Ultra",
+  "version": "1.0.0",
+  "identifier": "com.cypher.qrstudioultra",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "QR Studio Ultra",
+        "width": 800,
+        "height": 600,
+        "transparent": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Cypher Shadowbourne",
+    "copyright": "Copyright (c) 2026 Cypher Shadowbourne",
+    "category": "Productivity",
+    "shortDescription": "Premium privacy-first QR and barcode studio.",
+    "longDescription": "QR Studio Ultra is a high-end desktop studio for creating, styling, scanning, encrypting, and exporting QR codes and barcodes with local-first privacy.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/scanner-helper"
+    ]
+  },
+  "plugins": {
+    "shell": {
+      "open": true
+    }
+  }
+}
