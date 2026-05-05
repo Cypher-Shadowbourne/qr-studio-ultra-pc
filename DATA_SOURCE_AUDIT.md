@@ -197,9 +197,21 @@ All 18 presets correctly reference ring style IDs from `ringStyles.ts` and glow 
 
 **FIXED (2026-05-05):** User-facing export dropdowns in `+page.svelte` now show all formats but disable those marked `implemented: false` with a "Coming soon" label. This ensures UI consistency and prevents accidental calls to unimplemented backend handlers. Quick export row also reflects this state.
 
+### 1.14 `src/lib/quality/qrQualityReport.ts` (NEW)
+
+| Item | Detail |
+|------|--------|
+| Variable | `QrQualityReport`, `generateQrQualityReport` |
+| Controls | Real-time QR quality and print-readiness feedback |
+| Location | `src/lib/quality/qrQualityReport.ts` |
+| UI Component | `src/lib/components/QrQualityReport.svelte` |
+| Risk | **LOW** — Advisory only, does not block generation or export. |
+
+**Status (2026-05-05):** Implemented professional quality scoring covering contrast, quiet zone, logo risk, data density, print readiness, and error correction recommendations. Integrated into the Center Preview column of the main studio.
+
 ---
 
-### 1.9 `src/lib/data/printPresets.ts`
+### 1.15 `src/lib/data/printPresets.ts` (Previously 1.9)
 
 | Item | Detail |
 |------|--------|

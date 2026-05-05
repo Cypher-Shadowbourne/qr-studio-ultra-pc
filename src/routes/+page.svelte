@@ -7,6 +7,8 @@
   import { generateAiMagicDesign, getProviderLabel } from "$lib/aiService";
   import Settings from "./Settings.svelte";
   import ScanHubModal from "$lib/scanner/ScanHubModal.svelte";
+  import QrQualityReportComp from "$lib/components/QrQualityReport.svelte";
+  import { generateQrQualityReport, type QrQualityInput } from "$lib/quality/qrQualityReport";
   import type { ScanResult } from "$lib/scanner/types";
   import { exportFormats } from "$lib/data/exportFormats";
   import { gradientPresets, type GradientPreset, type GradientStop } from "$lib/data/gradientPresets";
@@ -594,6 +596,21 @@
   const templateStorageKey = "qr-studio-ultra.templates";
   const historyStorageKey = "qr-studio-ultra.history";
   $: currentScannability = getScannabilityScore(buildFinalQrData());
+
+  $: qualityReportInput = {
+    payload: buildFinalQrData(),
+    foregroundColors: (fillType === "Solid" ? [color1] : [color1, color2, color3, ...(useFourthStop ? [color4] : []), ...customGradientStops.map(s => s.color)]),
+    backgroundColor: bgColor,
+    hasGradient: fillType !== "Solid",
+    logoSizePercent: logoSizePercent,
+    hasLogo: !!logoBase64,
+    errorCorrectionLevel: 'H' as const, // Hardcoded in backend for now
+    mainShape: mainShape,
+    isStyled: mainShape !== "square" || fillType !== "Solid",
+    hasQuietZone: true // UI usually enforces this by default in the generated QR
+  } satisfies QrQualityInput;
+
+  $: currentQualityReport = generateQrQualityReport(qualityReportInput);
 
   // --- NEW: Interactive Crop State ---
   let showCropModal = false;
@@ -5130,6 +5147,9 @@
               <span style={`width: ${currentScannability.score}%`}></span>
             </div>
           </div>
+          
+          <QrQualityReportComp report={currentQualityReport} />
+
           <div class="quick-export-row">
             <button class="mini-action" type="button" on:click={() => quickSave("png")}>Download PNG</button>
             <button class="mini-action" type="button" on:click={() => quickSave("svg")}>Download SVG</button>
