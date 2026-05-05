@@ -11,6 +11,7 @@ use qr_code_styling::{
     ErrorCorrectionLevel, Gradient, ImageOptions, QRCodeStyling, QROptions, ShapeType,
 };
 use rand_core::{OsRng, RngCore};
+use printpdf::{Image as PdfImage, ImageTransform, Mm, PdfDocument, Pt};
 use std::fmt::Write as _;
 use std::io::Cursor;
 use tauri::Manager;
@@ -536,15 +537,97 @@ fn save_batch_as_zip(items: Vec<serde_json::Value>, path: String) -> Result<Stri
 }
 
 #[tauri::command]
-fn save_to_path(b64: String, path: String) -> Result<String, String> {
+async fn save_to_path(
+    b64: String,
+    path: String,
+    format: Option<String>,
+    print_size_mm: Option<f32>,
+) -> Result<String, String> {
     let clean_b64 = strip_data_url_prefix(&b64);
     let decoded = general_purpose::STANDARD
         .decode(clean_b64)
         .map_err(|e| e.to_string())?;
 
-    std::fs::write(&path, decoded).map_err(|e| e.to_string())?;
+    let format_val = format.unwrap_or_else(|| "png".to_string()).to_lowercase();
+
+    if format_val == "pdf" || format_val == "print_pdf" {
+        let pdf_bytes = generate_pdf_from_image(&decoded, format_val == "print_pdf", print_size_mm)?;
+        std::fs::write(&path, pdf_bytes).map_err(|e| format!("Failed to write PDF: {}", e))?;
+    } else {
+        std::fs::write(&path, decoded).map_err(|e| e.to_string())?;
+    }
 
     Ok(format!("Saved successfully to: {}", path))
+}
+
+fn generate_pdf_from_image(
+    image_bytes: &[u8],
+    is_print_ready: bool,
+    print_size_mm: Option<f32>,
+) -> Result<Vec<u8>, String> {
+    use printpdf::image_crate::GenericImageView;
+    let img = printpdf::image_crate::load_from_memory(image_bytes)
+        .map_err(|e| format!("Failed to load image for PDF: {}", e))?;
+    let (width_px, height_px) = img.dimensions();
+
+    let doc_title = "QR Studio Ultra Export";
+
+    if is_print_ready {
+        let size_mm = print_size_mm.unwrap_or(50.0);
+        let page_w = Mm(size_mm + 10.0);
+        let page_h = Mm(size_mm + 10.0);
+        let img_w = Mm(size_mm);
+        let img_h = Mm(size_mm);
+
+        let (doc, page1, layer1) = PdfDocument::new(doc_title, page_w, page_h, "Layer 1");
+        let current_layer = doc.get_page(page1).get_layer(layer1);
+
+        let image_obj = PdfImage::from_dynamic_image(&img);
+
+        let pos_x = (page_w.into_pt().0 - img_w.into_pt().0) / 2.0;
+        let pos_y = (page_h.into_pt().0 - img_h.into_pt().0) / 2.0;
+
+        image_obj.add_to_layer(
+            current_layer,
+            ImageTransform {
+                translate_x: Some(Pt(pos_x).into()),
+                translate_y: Some(Pt(pos_y).into()),
+                scale_x: Some(img_w.into_pt().0 / width_px as f32),
+                scale_y: Some(img_h.into_pt().0 / height_px as f32),
+                ..Default::default()
+            },
+        );
+
+        doc.save_to_bytes()
+            .map_err(|e| format!("Failed to save PDF to bytes: {}", e))
+    } else {
+        let page_w = Pt(width_px as f32 + 40.0);
+        let page_h = Pt(height_px as f32 + 40.0);
+        let img_w = Pt(width_px as f32);
+        let img_h = Pt(height_px as f32);
+
+        let (doc, page1, layer1) = PdfDocument::new(doc_title, page_w.into(), page_h.into(), "Layer 1");
+        let current_layer = doc.get_page(page1).get_layer(layer1);
+
+        let image_obj = PdfImage::from_dynamic_image(&img);
+
+        let pos_x = (page_w.0 - img_w.0) / 2.0;
+        let pos_y = (page_h.0 - img_h.0) / 2.0;
+
+        image_obj.add_to_layer(
+            current_layer,
+            ImageTransform {
+                translate_x: Some(Pt(pos_x).into()),
+                translate_y: Some(Pt(pos_y).into()),
+                scale_x: Some(1.0),
+                scale_y: Some(1.0),
+                ..Default::default()
+            },
+        );
+
+        doc.save_to_bytes()
+            .map_err(|e| format!("Failed to save PDF to bytes: {}", e))
+    }
 }
 
 #[tauri::command]
@@ -819,6 +902,7 @@ async fn save_to_device(
     app: tauri::AppHandle,
     b64: String,
     format: String,
+    print_size_mm: Option<f32>,
 ) -> Result<MobileSaveResult, String> {
     let clean_b64 = strip_data_url_prefix(&b64);
     let decoded = general_purpose::STANDARD
@@ -833,14 +917,23 @@ async fn save_to_device(
     let (ext, mime_type) = match format_normalized.as_str() {
         "jpg" | "jpeg" => ("jpg", "image/jpeg"),
         "svg" => ("svg", "image/svg+xml"),
+        "webp" => ("webp", "image/webp"),
+        "pdf" | "print_pdf" => ("pdf", "application/pdf"),
+        "transparent_png" | "png" => ("png", "image/png"),
         _ => ("png", "image/png"),
     };
     let filename = format!("QR_Studio_{}.{}", timestamp, ext);
 
+    let final_bytes = if format_normalized == "pdf" || format_normalized == "print_pdf" {
+        generate_pdf_from_image(&decoded, format_normalized == "print_pdf", print_size_mm)?
+    } else {
+        decoded
+    };
+
     #[cfg(target_os = "android")]
     {
         let message = tauri::async_runtime::spawn_blocking(move || {
-            save_to_android_gallery(&app, &decoded, &filename, mime_type)
+            save_to_android_gallery(&app, &final_bytes, &filename, mime_type)
         })
         .await
         .map_err(|e| format!("Android save task failed: {e}"))??;
@@ -866,7 +959,7 @@ async fn save_to_device(
         }
 
         let file_path = target_dir.join(&filename);
-        std::fs::write(&file_path, decoded)
+        std::fs::write(&file_path, final_bytes)
             .map_err(|e| format!("Failed to write file {}: {}", file_path.display(), e))?;
 
         let msg = format!("Saved to: {}", file_path.display());
@@ -2260,53 +2353,255 @@ fn build_ring_paths_rect(
         stroke
     );
 
-    if style == "double" {
-        let outer = shape_path_d_rect(shape, cx, cy, width, height);
-        let inner = shape_path_d_rect(
-            shape,
-            cx,
-            cy,
-            width - base_line * 1.5,
-            height - base_line * 1.5,
-        );
-        return format!(
-            r#"<path d="{}" {} stroke-width="{:.2}"/><path d="{}" {} stroke-width="{:.2}"/>"#,
-            outer,
-            attrs,
-            base_line * 0.4,
-            inner,
-            attrs,
-            base_line * 0.4
-        );
-    }
-
-    if style == "dashed" {
-        let _ = write!(
-            attrs,
-            r#"stroke-dasharray="{:.2} {:.2}" "#,
-            base_line * 2.0,
-            base_line * 2.0
-        );
-    } else if style == "dotted" {
-        let _ = write!(attrs, r#"stroke-dasharray="{:.2} {:.2}" "#, 2.0, 6.0);
-    }
-
-    let path = shape_path_d_rect(shape, cx, cy, width, height);
-    if style == "neon" {
-        format!(
-            r##"<path d="{}" {} stroke-width="{:.2}" opacity="0.88" filter="url(#{})"/><path d="{}" fill="none" stroke="#FFFFFF" stroke-width="{:.2}" stroke-linejoin="round" stroke-linecap="round"/>"##,
-            path,
-            attrs,
-            base_line,
-            glow_id,
-            path,
-            2.0_f32.max(width.min(height) * 0.006)
-        )
-    } else {
-        format!(
-            r#"<path d="{}" {} stroke-width="{:.2}"/>"#,
-            path, attrs, base_line
-        )
+    match style {
+        "double" => {
+            let outer = shape_path_d_rect(shape, cx, cy, width, height);
+            let inner = shape_path_d_rect(
+                shape,
+                cx,
+                cy,
+                width - base_line * 1.5,
+                height - base_line * 1.5,
+            );
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}"/><path d="{}" {} stroke-width="{:.2}"/>"#,
+                outer,
+                attrs,
+                base_line * 0.4,
+                inner,
+                attrs,
+                base_line * 0.4
+            )
+        }
+        "triple" => {
+            let outer = shape_path_d_rect(shape, cx, cy, width, height);
+            let mid = shape_path_d_rect(
+                shape,
+                cx,
+                cy,
+                width - base_line * 1.2,
+                height - base_line * 1.2,
+            );
+            let inner = shape_path_d_rect(
+                shape,
+                cx,
+                cy,
+                width - base_line * 2.4,
+                height - base_line * 2.4,
+            );
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}"/><path d="{}" {} stroke-width="{:.2}"/><path d="{}" {} stroke-width="{:.2}"/>"#,
+                outer, attrs, base_line * 0.3,
+                mid, attrs, base_line * 0.3,
+                inner, attrs, base_line * 0.3
+            )
+        }
+        "dotted" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="0.1 {:.2}"/>"#,
+                path, attrs, base_line, base_line * 1.5
+            )
+        }
+        "dashed" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="{:.2} {:.2}"/>"#,
+                path, attrs, base_line, base_line * 2.5, base_line * 1.5
+            )
+        }
+        "rounded" => {
+            // Even if shape is square, we render a rounded path for the ring
+            let r = width.min(height) * 0.15;
+            let half_w = width / 2.0;
+            let half_h = height / 2.0;
+            let left = cx - half_w;
+            let top = cy - half_h;
+            let right = cx + half_w;
+            let bottom = cy + half_h;
+            let d = format!(
+                "M {:.2} {:.2} L {:.2} {:.2} Q {:.2} {:.2} {:.2} {:.2} L {:.2} {:.2} Q {:.2} {:.2} {:.2} {:.2} L {:.2} {:.2} Q {:.2} {:.2} {:.2} {:.2} L {:.2} {:.2} Q {:.2} {:.2} {:.2} {:.2} Z",
+                left + r, top,
+                right - r, top,
+                right, top, right, top + r,
+                right, bottom - r,
+                right, bottom, right - r, bottom,
+                left + r, bottom,
+                left, bottom, left, bottom - r,
+                left, top + r,
+                left, top, left + r, top
+            );
+            format!(r#"<path d="{}" {} stroke-width="{:.2}"/>"#, d, attrs, base_line)
+        }
+        "diamond" => {
+            let half_w = width / 2.0;
+            let half_h = height / 2.0;
+            let d = format!(
+                "M {:.2} {:.2} L {:.2} {:.2} L {:.2} {:.2} L {:.2} {:.2} Z",
+                cx, cy - half_h,
+                cx + half_w, cy,
+                cx, cy + half_h,
+                cx - half_w, cy
+            );
+            format!(r#"<path d="{}" {} stroke-width="{:.2}"/>"#, d, attrs, base_line)
+        }
+        "segmented" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="{:.2} {:.2}"/>"#,
+                path, attrs, base_line, (width + height) * 0.1, base_line * 1.0
+            )
+        }
+        "beaded" | "pearl" => {
+            let mut g = String::new();
+            let steps = 40;
+            let radius = width / 2.0;
+            let bead_size = if style == "pearl" { base_line * 0.6 } else { base_line * 0.8 };
+            let opacity = if style == "pearl" { "0.8" } else { "1.0" };
+            for i in 0..steps {
+                let progress = i as f32 / steps as f32;
+                let (px, py, _) = get_path_point(shape, progress, radius, cx, cy);
+                let _ = write!(g, r#"<circle cx="{:.2}" cy="{:.2}" r="{:.2}" fill="{}" opacity="{}"/>"#, px, py, bead_size, stroke, opacity);
+            }
+            g
+        }
+        "rune" => {
+            let mut g = String::new();
+            let steps = 24;
+            let radius = width / 2.0;
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let _ = write!(g, r#"<path d="{}" {} stroke-width="{:.2}" opacity="0.4"/>"#, path, attrs, base_line * 0.2);
+            for i in 0..steps {
+                let progress = i as f32 / steps as f32;
+                let (px, py, angle) = get_path_point(shape, progress, radius, cx, cy);
+                let x2 = px + angle.cos() * base_line * 1.5;
+                let y2 = py + angle.sin() * base_line * 1.5;
+                let _ = write!(g, r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" {} stroke-width="{:.2}"/>"#, px, py, x2, y2, attrs, base_line * 0.5);
+            }
+            g
+        }
+        "celestial" => {
+            let mut g = String::new();
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let _ = write!(g, r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="2 10"/>"#, path, attrs, base_line * 0.3);
+            let steps = 8;
+            let radius = width / 2.0;
+            for i in 0..steps {
+                let progress = i as f32 / steps as f32;
+                let (px, py, _) = get_path_point(shape, progress, radius, cx, cy);
+                let _ = write!(g, r#"<circle cx="{:.2}" cy="{:.2}" r="{:.2}" fill="{}"/>"#, px, py, base_line * 0.8, stroke);
+            }
+            g
+        }
+        "eclipse" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let p1 = format!(
+                r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="{:.2} {:.2}"/>"#,
+                path,
+                attrs,
+                base_line,
+                (width + height) * 0.6,
+                (width + height) * 0.4
+            );
+            let halo = shape_path_d_rect(shape, cx + base_line, cy + base_line, width, height);
+            format!(
+                r#"{}<path d="{}" {} stroke-width="{:.2}" opacity="0.3"/>"#,
+                p1, halo, attrs, base_line * 0.5
+            )
+        }
+        "hud" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let corner_len = (width + height) * 0.05;
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="{:.2} {:.2}"/>"#,
+                path, attrs, base_line * 1.2, corner_len, (width + height) * 0.2
+            )
+        }
+        "circuit" => {
+            let mut g = String::new();
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let _ = write!(g, r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="10 20"/>"#, path, attrs, base_line * 0.4);
+            let steps = 6;
+            let radius = width / 2.0;
+            for i in 0..steps {
+                let progress = i as f32 / steps as f32;
+                let (px, py, _) = get_path_point(shape, progress, radius, cx, cy);
+                let _ = write!(g, r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" fill="{}" transform="rotate({:.2} {:.2} {:.2})"/>"#, 
+                    px - base_line, py - base_line, base_line * 2.0, base_line * 2.0, stroke, i as f32 * 60.0, px, py);
+            }
+            g
+        }
+        "targeting" => {
+            let mut g = String::new();
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let _ = write!(g, r#"<path d="{}" {} stroke-width="{:.2}" stroke-dasharray="2 10"/>"#, path, attrs, base_line * 0.3);
+            let crosshair_size = base_line * 4.0;
+            let _ = write!(g, r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" {} stroke-width="{:.2}"/>"#, cx - crosshair_size, cy, cx + crosshair_size, cy, attrs, base_line * 0.5);
+            let _ = write!(g, r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" {} stroke-width="{:.2}"/>"#, cx, cy - crosshair_size, cx, cy + crosshair_size, attrs, base_line * 0.5);
+            g
+        }
+        "flame" => {
+            let mut g = String::new();
+            let steps = 30;
+            let radius = width / 2.0;
+            for i in 0..steps {
+                let progress = i as f32 / steps as f32;
+                let (px, py, angle) = get_path_point(shape, progress, radius, cx, cy);
+                let h = if i % 2 == 0 { base_line * 2.5 } else { base_line * 1.5 };
+                let x2 = px + angle.cos() * h;
+                let y2 = py + angle.sin() * h;
+                let _ = write!(g, r#"<line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" {} stroke-width="{:.2}"/>"#, px, py, x2, y2, attrs, base_line * 0.6);
+            }
+            g
+        }
+        "crystal" => {
+            let mut g = String::new();
+            let steps = 12;
+            let radius = width / 2.0;
+            for i in 0..steps {
+                let progress = i as f32 / steps as f32;
+                let (px, py, angle) = get_path_point(shape, progress, radius, cx, cy);
+                let w = base_line * 2.0;
+                let h = base_line * 3.0;
+                let _ = write!(g, r#"<path d="M {:.2} {:.2} L {:.2} {:.2} L {:.2} {:.2} L {:.2} {:.2} Z" fill="{}" opacity="0.6" transform="rotate({:.2} {:.2} {:.2})"/>"#,
+                    px, py - h/2.0, px + w/2.0, py, px, py + h/2.0, px - w/2.0, py, stroke, angle.to_degrees(), px, py);
+            }
+            g
+        }
+        "gradient" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            let inner = shape_path_d_rect(
+                shape,
+                cx,
+                cy,
+                width - base_line * 0.8,
+                height - base_line * 0.8,
+            );
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}"/><path d="{}" {} stroke-width="{:.2}" opacity="0.6"/>"#,
+                path, attrs, base_line * 0.6,
+                inner, attrs, base_line * 0.3
+            )
+        }
+        "neon_glow" | "neon" => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            format!(
+                r##"<path d="{}" {} stroke-width="{:.2}" opacity="0.88" filter="url(#{})"/><path d="{}" fill="none" stroke="#FFFFFF" stroke-width="{:.2}" stroke-linejoin="round" stroke-linecap="round"/>"##,
+                path,
+                attrs,
+                base_line,
+                glow_id,
+                path,
+                2.0_f32.max(width.min(height) * 0.006)
+            )
+        }
+        _ => {
+            let path = shape_path_d_rect(shape, cx, cy, width, height);
+            format!(
+                r#"<path d="{}" {} stroke-width="{:.2}"/>"#,
+                path, attrs, base_line
+            )
+        }
     }
 }
 

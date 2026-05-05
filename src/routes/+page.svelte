@@ -326,6 +326,24 @@
   let transparentTextTopBg = false;
 
   let ringStyle: RingStyleId = "solid";
+  let isRingStyleOpen = false;
+  let ringStyleSearch = "";
+
+  function toggleRingStyleDropdown() {
+    isRingStyleOpen = !isRingStyleOpen;
+  }
+
+  function selectRingStyle(id: RingStyleId) {
+    ringStyle = id;
+    isRingStyleOpen = false;
+  }
+
+  function handleRingStyleKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      isRingStyleOpen = false;
+    }
+  }
+
   let ringThickness = 24;
   let ringPadding = 10;
   let glowMode: RingGlowMode = "off";
@@ -355,6 +373,7 @@
   let centerOverlayColorMode = "solid";
   const baseQrCanvasSize = 600;
   let logoSizePercent = 22;
+  let printSizeMm = 50;
   let logoOpacityPercent = 100;
 
   // --- Brand Kits ---
@@ -588,8 +607,10 @@
   let fallbackColorInput: HTMLInputElement;
 
   // Render variables
-  let qrImagePng = ""; 
-  let qrImageJpg = ""; 
+  let qrImagePng = "";
+  let qrImageTransparentPng = "";
+  let qrImageWebp = "";
+  let qrImageJpg = "";
   let saveFormat = "png"; 
   let loading = false;
   let mobileSaveMessage = "";
@@ -2974,7 +2995,12 @@
     if (!qrImagePng) return;
     const finalData = buildFinalQrData();
     const isSvg = saveFormat === "svg";
-    const b64Data = isSvg ? "" : (saveFormat === "jpg" ? qrImageJpg : qrImagePng);
+    const isPdf = saveFormat === "pdf" || saveFormat === "print_pdf";
+    const b64Data = isSvg ? "" : 
+                    (saveFormat === "jpg" ? qrImageJpg : 
+                    (saveFormat === "transparent_png" ? qrImageTransparentPng :
+                    (saveFormat === "webp" ? qrImageWebp : 
+                    (isPdf ? qrImagePng : qrImagePng))));
     mobileSaveMessage = "";
     showMobileSaveActions = false;
     
@@ -2992,7 +3018,11 @@
           showMobileSaveActions = true;
           rememberRecentSave("Saved SVG to device");
         } else {
-          const result = await invoke<{ message: string }>("save_to_device", { b64: b64Data, format: saveFormat });
+          const result = await invoke<{ message: string }>("save_to_device", { 
+            b64: b64Data, 
+            format: saveFormat,
+            print_size_mm: isPdf ? (printSizeMm || 50) : undefined
+          });
           showSaveToastMessage(result.message, "success");
           showMobileSaveActions = true;
           rememberRecentSave(`Saved ${saveFormat.toUpperCase()} to Gallery`);
@@ -3001,16 +3031,21 @@
         // Prompt user to choose where to save on desktop
         const filePath = await save({
           filters: [{
-            name: 'Image',
-            extensions: [saveFormat]
+            name: isPdf ? 'PDF' : 'Image',
+            extensions: [isPdf ? 'pdf' : saveFormat]
           }],
-          defaultPath: `QR_Studio_${Date.now()}.${saveFormat}`
+          defaultPath: `QR_Studio_${Date.now()}.${isPdf ? 'pdf' : saveFormat}`
         });
 
         if (filePath) {
           const msg = isSvg
             ? await invoke("save_svg_to_path", { options: buildQrRenderOptions(finalData), path: filePath })
-            : await invoke("save_to_path", { b64: b64Data, path: filePath });
+            : await invoke("save_to_path", { 
+                b64: b64Data, 
+                path: filePath,
+                format: saveFormat,
+                print_size_mm: isPdf ? (printSizeMm || 50) : undefined
+              });
           showSaveToastMessage(String(msg), "success");
           rememberRecentSave(`Saved ${saveFormat.toUpperCase()} locally`);
         }
@@ -4197,7 +4232,81 @@
             drawGlobalCenterOverlay(ctx, 300, 300, baseQrCanvasSize);
           }
 
+          // We need these values for the transparent re-render if frames are enabled
+          const currentQrSize = enableFrame ? (bgShape === "diamond" ? 340 : 
+                                              bgShape === "octagon" ? 400 : 
+                                              bgShape === "rounded" ? 460 : 
+                                              bgShape === "square" ? 480 : 440) : 0;
+          const currentQrOffset = enableFrame ? (800 - currentQrSize) / 2 : 0;
+
           qrImagePng = canvas.toDataURL("image/png");
+          qrImageWebp = canvas.toDataURL("image/webp", 1.0);
+
+          const transCanvas = document.createElement("canvas");
+          transCanvas.width = canvas.width;
+          transCanvas.height = canvas.height;
+          const tctx = transCanvas.getContext("2d");
+          if (tctx) {
+            // Re-render everything but skip bgColor fills
+            const transQrSize = enableFrame ? currentQrSize : 
+                                (bgShape === "circle" ? 400 : 
+                                (bgShape === "rounded" ? 580 : 
+                                (bgShape === "diamond" ? 280 : 
+                                (bgShape === "octagon" ? 480 : 600))));
+            
+            if (enableFrame) {
+              tctx.save();
+              const r = 400;
+              drawShapePath(tctx, bgShape, r, r, 800);
+              tctx.clip();
+              // Skip background fill
+              tctx.drawImage(img, currentQrOffset, currentQrOffset, transQrSize, transQrSize);
+              drawGlobalCenterOverlay(tctx, 400, 400, transQrSize);
+              tctx.restore();
+              drawFrameText(tctx, frameTextTop, true);
+              drawFrameText(tctx, frameText, false);
+            } else {
+              if (bgShape === "circle") {
+                tctx.save();
+                tctx.beginPath(); tctx.arc(300, 300, 300, 0, Math.PI * 2); tctx.clip();
+                tctx.drawImage(img, 100, 100, transQrSize, transQrSize);
+                tctx.restore();
+              } else if (bgShape === "rounded") {
+                const r = 120;
+                tctx.save();
+                tctx.beginPath();
+                tctx.moveTo(300, 0);
+                tctx.arcTo(600, 0, 600, 600, r);
+                tctx.arcTo(600, 600, 0, 600, r);
+                tctx.arcTo(0, 600, 0, 0, r);
+                tctx.arcTo(0, 0, 600, 0, r);
+                tctx.closePath();
+                tctx.clip();
+                tctx.drawImage(img, 10, 10, transQrSize, transQrSize);
+                tctx.restore();
+              } else if (bgShape === "diamond") {
+                tctx.save();
+                tctx.beginPath();
+                tctx.moveTo(300, 0); tctx.lineTo(600, 300); tctx.lineTo(300, 600); tctx.lineTo(0, 300);
+                tctx.closePath(); tctx.clip();
+                tctx.drawImage(img, 160, 160, transQrSize, transQrSize);
+                tctx.restore();
+              } else if (bgShape === "octagon") {
+                const c = 160;
+                tctx.save();
+                tctx.beginPath();
+                tctx.moveTo(c, 0); tctx.lineTo(600 - c, 0); tctx.lineTo(600, c); tctx.lineTo(600, 600 - c);
+                tctx.lineTo(600 - c, 600); tctx.lineTo(c, 600); tctx.lineTo(0, 600 - c); tctx.lineTo(0, c);
+                tctx.closePath(); tctx.clip();
+                tctx.drawImage(img, 60, 60, transQrSize, transQrSize);
+                tctx.restore();
+              } else {
+                tctx.drawImage(img, 0, 0, transQrSize, transQrSize);
+              }
+              drawGlobalCenterOverlay(tctx, 300, 300, baseQrCanvasSize);
+            }
+            qrImageTransparentPng = transCanvas.toDataURL("image/png");
+          }
 
           const jpgCanvas = document.createElement("canvas");
           jpgCanvas.width = canvas.width;
@@ -5502,20 +5611,22 @@
                 <span class={`risk-badge ${kit.scannabilityRisk}`}>{kit.scannabilityRisk}</span>
               </div>
               <p>{kit.description || kit.recommendedUse}</p>
-              <div class="brand-kit-swatches" aria-label="Brand Kit colours">
-                <span style={`background:${kit.primaryColor}`}></span>
-                <span style={`background:${kit.secondaryColor}`}></span>
-                <span style={`background:${kit.accentColor}`}></span>
-                {#if kit.fourthColor}
-                  <span style={`background:${kit.fourthColor}`}></span>
-                {/if}
-                <span style={`background:${kit.backgroundColor}`}></span>
-              </div>
-              <div class="brand-kit-actions">
-                <button type="button" class="mini-action" on:click={() => applyBrandKit(kit)}>Apply</button>
-                {#if !kit.builtIn}
-                  <button type="button" class="mini-action danger-mini" on:click={() => handleDeleteCustomBrandKit(kit.id)}>Delete</button>
-                {/if}
+              <div class="brand-kit-footer">
+                <div class="brand-kit-swatches" aria-label="Brand Kit colours">
+                  <span style={`background:${kit.primaryColor}`}></span>
+                  <span style={`background:${kit.secondaryColor}`}></span>
+                  <span style={`background:${kit.accentColor}`}></span>
+                  {#if kit.fourthColor}
+                    <span style={`background:${kit.fourthColor}`}></span>
+                  {/if}
+                  <span style={`background:${kit.backgroundColor}`}></span>
+                </div>
+                <div class="brand-kit-actions">
+                  <button type="button" class="mini-action" on:click={() => applyBrandKit(kit)}>Apply</button>
+                  {#if !kit.builtIn}
+                    <button type="button" class="mini-action danger-mini" on:click={() => handleDeleteCustomBrandKit(kit.id)}>Delete</button>
+                  {/if}
+                </div>
               </div>
             </article>
           {/each}
@@ -5769,34 +5880,55 @@
           </div>
         </div>
         <div class="row split mt-10">
-          <label class="select-field full-width">Outer Ring Style
-            <select bind:value={ringStyle} disabled={!enableFrame}>
-              <optgroup label="Geometric">
-                {#each RING_STYLES.filter(s => s.implemented && s.family === 'geometric') as style}
-                  <option value={style.id}>{style.label}</option>
-                {/each}
-              </optgroup>
-              <optgroup label="Decorative">
-                {#each RING_STYLES.filter(s => s.implemented && s.family === 'decorative') as style}
-                  <option value={style.id}>{style.label}</option>
-                {/each}
-              </optgroup>
-              <optgroup label="Mystic">
-                {#each RING_STYLES.filter(s => s.implemented && s.family === 'mystic') as style}
-                  <option value={style.id}>{style.label}</option>
-                {/each}
-              </optgroup>
-              <optgroup label="Tech">
-                {#each RING_STYLES.filter(s => s.implemented && s.family === 'tech') as style}
-                  <option value={style.id}>{style.label}</option>
-                {/each}
-              </optgroup>
-              <optgroup label="Expressive">
-                {#each RING_STYLES.filter(s => s.implemented && s.family === 'expressive') as style}
-                  <option value={style.id}>{style.label}</option>
-                {/each}
-              </optgroup>
-            </select>
+          <label class="select-field full-width" for="ring-style-dropdown">Outer Ring Style
+            <div class="custom-select-container" id="ring-style-dropdown">
+              <button 
+                class="custom-select-button" 
+                type="button"
+                on:click={toggleRingStyleDropdown}
+                on:keydown={handleRingStyleKeydown}
+                disabled={!enableFrame}
+                aria-haspopup="listbox"
+                aria-expanded={isRingStyleOpen}
+              >
+                {RING_STYLES.find(s => s.id === ringStyle)?.label || 'Solid Ring'}
+                <span class="chevron">▼</span>
+              </button>
+
+              {#if isRingStyleOpen}
+                <div class="custom-select-menu" role="listbox" transition:fade={{duration: 100}}>
+                  <div class="menu-scroll-area">
+                    {#each ["geometric", "decorative", "mystic", "tech", "expressive"] as family}
+                      {#if RING_STYLES.filter(s => s.implemented && s.family === family).length > 0}
+                        <div class="menu-group-label">{family.charAt(0).toUpperCase() + family.slice(1)}</div>
+                        {#each RING_STYLES.filter(s => s.implemented && s.family === family) as style}
+                          <div 
+                            class="menu-item" 
+                            class:selected={ringStyle === style.id}
+                            role="option"
+                            aria-selected={ringStyle === style.id}
+                            tabindex="0"
+                            on:click={() => selectRingStyle(style.id)}
+                            on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectRingStyle(style.id); }}
+                          >
+                            {style.label}
+                            {#if ringStyle === style.id}
+                              <span class="check" aria-hidden="true">✓</span>
+                            {/if}
+                          </div>
+                        {/each}
+                      {/if}
+                    {/each}
+                  </div>
+                </div>
+                <div 
+                  class="dropdown-overlay" 
+                  role="presentation" 
+                  on:click={toggleRingStyleDropdown}
+                  on:keydown={(e) => { if (e.key === 'Escape') toggleRingStyleDropdown(); }}
+                ></div>
+              {/if}
+            </div>
           </label>
         </div>
 
@@ -6020,10 +6152,10 @@
     flex: 0 1 auto;
     background: transparent;
     border: none;
-    padding: 6px 4px;
-    border-radius: 8px;
+    padding: 4px;
+    border-radius: 6px;
     color: #91a3b8;
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     font-weight: bold;
     cursor: pointer;
     transition: all 0.2s;
@@ -6051,9 +6183,9 @@
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 8px 12px;
     color: #fff;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
     cursor: pointer;
     outline: none;
     transition: border-color 0.2s;
@@ -6074,8 +6206,8 @@
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 20px;
-    padding: 4px 12px;
-    font-size: 0.8rem;
+    padding: 2px 10px;
+    font-size: 0.75rem;
     color: #ddd;
     cursor: pointer;
     transition: all 0.2s;
@@ -6086,7 +6218,7 @@
   }
   .ai-force-center {
     margin: 0 0 12px 0;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border-radius: 12px;
     background: rgba(0, 224, 255, 0.08);
     border: 1px solid var(--accent-border);
@@ -6095,14 +6227,14 @@
   .ai-center-prompt {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     margin-bottom: 12px;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border-radius: 12px;
     background: rgba(107, 0, 255, 0.12);
     border: 1px solid rgba(255, 0, 170, 0.24);
     color: #efe7ff;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     line-height: 1.4;
   }
   .ai-center-prompt strong {
@@ -6116,9 +6248,9 @@
     background: var(--primary-gradient);
     color: white;
     font-weight: bold;
-    font-size: 1rem;
+    font-size: 0.95rem;
     border: none;
-    padding: 12px;
+    padding: 10px;
     border-radius: 10px;
     cursor: pointer;
     box-shadow: 0 12px 28px var(--accent-glow), 0 0 20px rgba(0, 224, 255, 0.08);
@@ -6225,7 +6357,7 @@
     margin: 0 auto;
     display: grid;
     gap: 22px;
-    padding: 22px 0 32px;
+    padding: 0 0 32px;
     align-items: start;
     box-sizing: border-box;
   }
@@ -6260,7 +6392,7 @@
   }
 
   .column-title {
-    margin: 0 0 -6px;
+    margin: 12px 0 6px;
     color: #f5f7fb;
     font-size: 0.78rem;
     line-height: 1;
@@ -6281,7 +6413,7 @@
 
     .preview-panel {
       position: sticky;
-      top: 22px;
+      top: 0;
     }
   }
 
@@ -6793,8 +6925,8 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    min-height: 62px;
-    padding: 20px;
+    min-height: 40px;
+    padding: 10px 14px;
     margin-bottom: 8px;
     border: 1px solid transparent;
     border-radius: 12px;
@@ -6891,10 +7023,10 @@
     line-height: 1;
   }
 
-  .panel { background-color: #18181F; border: 1px solid #2A2A33; border-radius: 12px; padding: 15px; margin: 0; }
+  .panel { background-color: #18181F; border: 1px solid #2A2A33; border-radius: 12px; padding: 12px; margin: 0; }
   @media (min-width: 900px) {
     .panel {
-      padding: 12px;
+      padding: 10px;
     }
 
     button,
@@ -6903,31 +7035,31 @@
     .mini-action,
     .result-btn,
     .scanner-btn {
-      min-height: 34px;
-      padding: 8px 12px;
-      border-radius: 12px;
+      min-height: 32px;
+      padding: 6px 12px;
+      border-radius: 10px;
       font-size: 13px;
       line-height: 1.1;
     }
 
     .generate-btn,
     .primary-action {
-      min-height: 40px;
-      padding: 10px 14px;
+      min-height: 38px;
+      padding: 8px 14px;
       font-size: 14px;
       font-weight: 800;
     }
 
     .quick-export-row .mini-action,
     .compact-actions .mini-action {
-      min-height: 30px;
-      padding: 6px 10px;
+      min-height: 28px;
+      padding: 4px 10px;
       font-size: 12px;
     }
 
     .activate-scan-btn {
-      min-height: 40px;
-      padding: 10px 14px;
+      min-height: 38px;
+      padding: 8px 14px;
       font-size: 14px;
     }
   }
@@ -6942,11 +7074,11 @@
       linear-gradient(135deg, rgba(107, 0, 255, 0.26), rgba(0, 224, 255, 0.18), rgba(255, 0, 170, 0.2)) border-box;
     border: 1px solid transparent;
     color: #fff;
-    padding: 14px;
+    padding: 10px 12px;
     border-radius: 8px;
     box-sizing: border-box;
-    margin-bottom: 10px;
-    font-size: 1rem;
+    margin-bottom: 8px;
+    font-size: 0.95rem;
     font-family: inherit;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
   }
@@ -7009,8 +7141,8 @@
   .mt-10 { margin-top: 10px; }
   .mb-10 { margin-bottom: 10px; }
 
-  .color-row label { display: flex; flex-direction: column; font-size: 0.75rem; color: #bbb; gap: 6px; flex: 1; background: rgba(24, 24, 31, 0.88); border: 1px solid rgba(0, 224, 255, 0.14); border-radius: 12px; padding: 10px; }
-  .color-row label input[type="color"] { width: 100%; height: 44px; padding: 0; border: none; border-radius: 10px; cursor: pointer; background: transparent; }
+  .color-row label { display: flex; flex-direction: column; font-size: 0.75rem; color: #bbb; gap: 6px; flex: 1; background: rgba(24, 24, 31, 0.88); border: 1px solid rgba(0, 224, 255, 0.14); border-radius: 12px; padding: 8px; }
+  .color-row label input[type="color"] { width: 100%; height: 38px; padding: 0; border: none; border-radius: 10px; cursor: pointer; background: transparent; }
   .color-row label input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
   .color-row label input[type="color"]::-webkit-color-swatch { border: 1px solid #555; border-radius: 10px; }
   .gradient-preset-row {
@@ -7023,11 +7155,11 @@
   .gradient-dropdown summary {
     min-width: 0;
     display: grid;
-    grid-template-columns: 92px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
     align-items: center;
     gap: 10px;
-    min-height: 48px;
-    padding: 7px 10px;
+    min-height: 36px;
+    padding: 4px 8px;
     border-radius: 8px;
     border: 1px solid transparent;
     background:
@@ -7061,8 +7193,8 @@
   }
   .gradient-dropdown-current,
   .gradient-dropdown-option span {
-    height: 30px;
-    border-radius: 7px;
+    height: 18px;
+    border-radius: 4px;
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
   }
@@ -7081,10 +7213,10 @@
     z-index: 200;
     inset: calc(100% + 6px) 0 auto;
     display: grid;
-    gap: 6px;
+    gap: 2px;
     max-height: 330px;
     overflow: auto;
-    padding: 8px;
+    padding: 6px;
     border-radius: 10px;
     border: 1px solid var(--accent-border);
     background: linear-gradient(180deg, rgba(17, 18, 28, 0.98), rgba(10, 13, 20, 0.98));
@@ -7093,12 +7225,12 @@
   .gradient-dropdown-option {
     min-width: 0;
     display: grid;
-    grid-template-columns: 92px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
     align-items: center;
     gap: 10px;
-    min-height: 42px;
-    padding: 6px 8px;
-    border-radius: 8px;
+    min-height: 30px;
+    padding: 2px 8px;
+    border-radius: 4px;
     border: 1px solid transparent;
     background: transparent;
     color: #dce8f6;
@@ -7199,6 +7331,102 @@
   .sub-panel { background-color: #111115; border-radius: 8px; padding: 12px; margin-top: 15px; }
   .crop-adjustments { text-align: left; background-color: #1a1a22; border: 1px solid rgba(33, 212, 253, 0.2); }
   .sub-label { font-size: 0.8rem; color: #888; margin: 0 0 10px 0; }
+
+  .custom-select-container {
+    position: relative;
+    width: 100%;
+  }
+  .custom-select-button {
+    width: 100%;
+    background:
+      linear-gradient(#18181f, #18181f) padding-box,
+      var(--primary-gradient) border-box;
+    border: 1px dashed transparent;
+    color: var(--accent-color);
+    font-weight: bold;
+    padding: 14px;
+    border-radius: 8px;
+    box-sizing: border-box;
+    font-size: 1rem;
+    font-family: inherit;
+    text-align: left;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    transition: box-shadow 0.2s ease, filter 0.2s ease;
+  }
+  .custom-select-button:hover:not(:disabled) {
+    box-shadow: 0 0 18px rgba(107, 0, 255, 0.2);
+    filter: brightness(1.1);
+  }
+  .custom-select-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .custom-select-button .chevron {
+    font-size: 0.7rem;
+    opacity: 0.7;
+  }
+  .custom-select-menu {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    width: 100%;
+    background: rgba(15, 15, 20, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(0, 224, 255, 0.2);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+    z-index: 1000;
+    overflow: hidden;
+  }
+  .menu-scroll-area {
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 8px;
+  }
+  .menu-group-label {
+    padding: 12px 12px 6px;
+    font-size: 0.65rem;
+    color: #666;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 800;
+  }
+  .menu-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    color: #ccc;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .menu-item:hover {
+    background: rgba(0, 224, 255, 0.1);
+    color: #fff;
+    box-shadow: inset 0 0 10px rgba(0, 224, 255, 0.05);
+  }
+  .menu-item.selected {
+    background: rgba(107, 0, 255, 0.2);
+    color: var(--accent-color);
+    font-weight: bold;
+  }
+  .menu-item .check {
+    font-size: 0.8rem;
+  }
+  .dropdown-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 999;
+    background: transparent;
+  }
   .sub-note { margin: 10px 0 0 0; color: #93a4b8; font-size: 0.84rem; line-height: 1.4; }
   .compact-list {
     display: flex;
@@ -7574,11 +7802,11 @@
   .mini-color-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .studio-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .swatch-grid { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-  .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.08); cursor: pointer; }
+  .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.08); cursor: pointer; }
   
   .preset-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .preset-container { display: flex; flex-direction: column; gap: 4px; }
-  .preset-btn { width: 100%; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 13px 10px; color: white; font-size: 0.85rem; font-weight: 900; cursor: pointer; text-shadow: 1px 1px 3px rgba(0,0,0,0.8); }
+  .preset-btn { width: 100%; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 8px; color: white; font-size: 0.8rem; font-weight: 900; cursor: pointer; text-shadow: 1px 1px 3px rgba(0,0,0,0.8); }
   .reliability-bar { height: 4px; border-radius: 2px; width: 100%; opacity: 0.8; }
   .reliability-bar.green { background: #168a64; }
   .reliability-bar.yellow { background: #b8892f; }
@@ -7594,7 +7822,7 @@
       linear-gradient(135deg, rgba(107, 0, 255, 0.24), rgba(0, 224, 255, 0.18)) border-box;
     color: #fff;
     border: 1px dashed transparent;
-    padding: 16px;
+    padding: 12px;
     border-radius: 12px;
     font-weight: bold;
     cursor: pointer;
@@ -7687,9 +7915,9 @@
     width: 100%; 
     background: var(--primary-gradient); 
     color: white; 
-    font-size: 1.1rem; 
+    font-size: 1.05rem; 
     font-weight: 900; 
-    padding: 20px; 
+    padding: 14px; 
     border: none; 
     border-radius: 12px; 
     box-shadow: 0 14px 32px var(--accent-glow), 0 0 18px rgba(0, 224, 255, 0.12); 
@@ -7949,35 +8177,57 @@
   .risk-badge.medium { background: rgba(184, 137, 47, 0.22); }
   .risk-badge.high { background: rgba(168, 60, 60, 0.22); }
   .brand-kit-card p {
-    margin: 7px 0;
+    margin: 5px 0 8px 0;
     color: #7890a8;
     font-size: 0.72rem;
     line-height: 1.35;
   }
+  .brand-kit-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+  }
   .brand-kit-swatches {
     display: flex;
-    gap: 5px;
-    margin-bottom: 8px;
+    gap: 4px;
   }
   .brand-kit-swatches span {
-    width: 18px;
-    height: 18px;
-    border-radius: 5px;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
     border: 1px solid rgba(255, 255, 255, 0.14);
   }
   .brand-kit-actions {
     display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-wrap: nowrap;
   }
   .mini-action {
     border: 0;
-    border-radius: 999px;
-    padding: 8px 12px;
+    border-radius: 6px;
+    padding: 0 10px;
+    height: 30px;
     background: rgba(255, 255, 255, 0.08);
     color: #f4f7fb;
     font-weight: 700;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .mini-action:hover {
+    background: rgba(255, 255, 255, 0.15);
+  }
+  .mini-action.danger-mini {
+    background: rgba(168, 60, 60, 0.22);
+    color: #ffcccc;
+  }
+  .mini-action.danger-mini:hover {
+    background: rgba(168, 60, 60, 0.35);
   }
   @keyframes save-toast-in {
     from {
