@@ -488,16 +488,17 @@
 
   function chooseAiOverlayRingStyle(prompt: string, mood: string): RingStyleId {
     const text = `${prompt} ${mood}`.toLowerCase();
-    if (/(neon|cyber|electric|holographic|glow|laser)/.test(text)) return "hud";
+    if (/(neon|cyber|electric|holographic|glow|laser)/.test(text)) return "gradient";
     if (/(luxury|luxurious|premium|gold|marble|elegant|royal)/.test(text)) return "double";
-    if (/(space|cosmic|nebula|aurora|galaxy|dream)/.test(text)) return "celestial";
-    if (/(candy|playful|bubble|confetti|dots|pop)/.test(text)) return "beaded";
-    if (/(fire|lava|volcanic|industrial|warning|signal)/.test(text)) return "flame";
-    if (/(crystal|gem|diamond|sharp|prism)/.test(text)) return "crystal";
-    if (/(forest|organic|mystical|leaf|soft|calm)/.test(text)) return "rune";
+    if (/(space|cosmic|nebula|aurora|galaxy|dream)/.test(text)) return "gradient";
+    if (/(candy|playful|bubble|confetti|dots|pop)/.test(text)) return "dotted";
+    if (/(fire|lava|volcanic|industrial|warning|signal)/.test(text)) return "dashed";
+    if (/(crystal|gem|diamond|sharp|prism)/.test(text)) return "diamond";
+    if (/(forest|organic|mystical|leaf|soft|calm)/.test(text)) return "rounded";
     if (/(minimal|plain|clean|simple)/.test(text)) return "solid";
 
-    const styles: RingStyleId[] = ["solid", "double", "triple", "dotted", "dashed", "rounded", "diamond", "gradient", "beaded", "rune", "celestial", "eclipse", "hud", "circuit", "flame", "crystal"];
+    // Use only implemented ring styles
+    const styles: RingStyleId[] = ["solid", "double", "dotted", "dashed", "rounded", "diamond", "gradient"];
     return styles[hashText(text) % styles.length];
   }
 
@@ -5771,27 +5772,27 @@
           <label class="select-field full-width">Outer Ring Style
             <select bind:value={ringStyle} disabled={!enableFrame}>
               <optgroup label="Geometric">
-                {#each RING_STYLES.filter(s => s.family === 'geometric') as style}
+                {#each RING_STYLES.filter(s => s.implemented && s.family === 'geometric') as style}
                   <option value={style.id}>{style.label}</option>
                 {/each}
               </optgroup>
               <optgroup label="Decorative">
-                {#each RING_STYLES.filter(s => s.family === 'decorative') as style}
+                {#each RING_STYLES.filter(s => s.implemented && s.family === 'decorative') as style}
                   <option value={style.id}>{style.label}</option>
                 {/each}
               </optgroup>
               <optgroup label="Mystic">
-                {#each RING_STYLES.filter(s => s.family === 'mystic') as style}
+                {#each RING_STYLES.filter(s => s.implemented && s.family === 'mystic') as style}
                   <option value={style.id}>{style.label}</option>
                 {/each}
               </optgroup>
               <optgroup label="Tech">
-                {#each RING_STYLES.filter(s => s.family === 'tech') as style}
+                {#each RING_STYLES.filter(s => s.implemented && s.family === 'tech') as style}
                   <option value={style.id}>{style.label}</option>
                 {/each}
               </optgroup>
               <optgroup label="Expressive">
-                {#each RING_STYLES.filter(s => s.family === 'expressive') as style}
+                {#each RING_STYLES.filter(s => s.implemented && s.family === 'expressive') as style}
                   <option value={style.id}>{style.label}</option>
                 {/each}
               </optgroup>
