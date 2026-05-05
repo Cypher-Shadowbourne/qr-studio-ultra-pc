@@ -2977,6 +2977,29 @@
     return compact.length > 140 ? `${compact.slice(0, 137)}...` : compact;
   }
 
+  function generateCsvHistory() {
+    const header = "timestamp,source,type,payload,encrypted";
+    const rows = generationHistory.map(entry => {
+      const encrypted = isEncryptedQrPayload(entry.payload) ? "true" : "false";
+      const cleanPayload = entry.payload.replace(/"/g, '""');
+      const cleanLabel = entry.label.replace(/"/g, '""');
+      const cleanType = entry.dataType.replace(/"/g, '""');
+      return `"${entry.createdAt}","${cleanLabel}","${cleanType}","${cleanPayload}","${encrypted}"`;
+    });
+    return [header, ...rows].join("\n");
+  }
+
+  function generateJsonHistory() {
+    const data = generationHistory.map(entry => ({
+      timestamp: entry.createdAt,
+      source: entry.label,
+      type: entry.dataType,
+      payload: entry.payload,
+      encrypted: isEncryptedQrPayload(entry.payload)
+    }));
+    return JSON.stringify(data, null, 2);
+  }
+
 
   function encodeTextToBase64(value: string): string {
     const bytes = new TextEncoder().encode(value);
@@ -2992,15 +3015,37 @@
   }
   // --- SAVE TO NATIVE GALLERY ---
   async function saveImage() {
-    if (!qrImagePng) return;
+    const isScanResults = saveFormat === "csv_scan_results" || saveFormat === "json_scan_results";
+    
+    if (isScanResults) {
+      if (generationHistory.length === 0) {
+        showSaveToastMessage("No scan results to export.", "info");
+        return;
+      }
+    } else {
+      if (!qrImagePng) return;
+    }
+
     const finalData = buildFinalQrData();
     const isSvg = saveFormat === "svg";
     const isPdf = saveFormat === "pdf" || saveFormat === "print_pdf";
-    const b64Data = isSvg ? "" : 
-                    (saveFormat === "jpg" ? qrImageJpg : 
-                    (saveFormat === "transparent_png" ? qrImageTransparentPng :
-                    (saveFormat === "webp" ? qrImageWebp : 
-                    (isPdf ? qrImagePng : qrImagePng))));
+    const isCsv = saveFormat === "csv_scan_results";
+    const isJson = saveFormat === "json_scan_results";
+
+    let b64Data = "";
+    if (isCsv) {
+      b64Data = encodeTextToBase64(generateCsvHistory());
+    } else if (isJson) {
+      b64Data = encodeTextToBase64(generateJsonHistory());
+    } else if (isSvg) {
+      b64Data = ""; // SVG is handled separately via generate_ultra_qr_svg or save_svg_to_path
+    } else {
+      b64Data = (saveFormat === "jpg" ? qrImageJpg : 
+                (saveFormat === "transparent_png" ? qrImageTransparentPng :
+                (saveFormat === "webp" ? qrImageWebp : 
+                (isPdf ? qrImagePng : qrImagePng))));
+    }
+
     mobileSaveMessage = "";
     showMobileSaveActions = false;
     
@@ -3020,21 +3065,26 @@
         } else {
           const result = await invoke<{ message: string }>("save_to_device", { 
             b64: b64Data, 
-            format: saveFormat,
+            format: isCsv ? "csv" : (isJson ? "json" : saveFormat),
             print_size_mm: isPdf ? (printSizeMm || 50) : undefined
           });
           showSaveToastMessage(result.message, "success");
           showMobileSaveActions = true;
-          rememberRecentSave(`Saved ${saveFormat.toUpperCase()} to Gallery`);
+          rememberRecentSave(`Saved ${saveFormat.toUpperCase()} to device`);
         }
       } else {
         // Prompt user to choose where to save on desktop
+        const ext = isPdf ? 'pdf' : (isCsv ? 'csv' : (isJson ? 'json' : saveFormat));
+        const filterName = isPdf ? 'PDF' : (isCsv ? 'CSV' : (isJson ? 'JSON' : 'Image'));
+        
         const filePath = await save({
           filters: [{
-            name: isPdf ? 'PDF' : 'Image',
-            extensions: [isPdf ? 'pdf' : saveFormat]
+            name: filterName,
+            extensions: [ext]
           }],
-          defaultPath: `QR_Studio_${Date.now()}.${isPdf ? 'pdf' : saveFormat}`
+          defaultPath: isScanResults 
+            ? `Scan_Results_${Date.now()}.${ext}`
+            : `QR_Studio_${Date.now()}.${ext}`
         });
 
         if (filePath) {
@@ -3043,11 +3093,11 @@
             : await invoke("save_to_path", { 
                 b64: b64Data, 
                 path: filePath,
-                format: saveFormat,
+                format: isCsv ? "csv" : (isJson ? "json" : saveFormat),
                 print_size_mm: isPdf ? (printSizeMm || 50) : undefined
               });
           showSaveToastMessage(String(msg), "success");
-          rememberRecentSave(`Saved ${saveFormat.toUpperCase()} locally`);
+          rememberRecentSave(`Exported ${saveFormat.toUpperCase()}`);
         }
       }
     } catch (e) {

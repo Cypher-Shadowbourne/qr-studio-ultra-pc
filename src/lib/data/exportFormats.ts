@@ -21,8 +21,8 @@ export const exportFormats: ExportFormat[] = [
   { id: 'webp', label: 'WebP', extension: 'webp', mimeType: 'image/webp', supportsTransparency: true, supportsVector: false, supportsBatch: true, recommendedUse: 'Modern web delivery.', warnings: ['Some print tools do not accept WebP.'], implemented: true },
   { id: 'jpg', label: 'JPEG', extension: 'jpg', mimeType: 'image/jpeg', supportsTransparency: false, supportsVector: false, supportsBatch: true, recommendedUse: 'Legacy compatibility.', warnings: ['Lossy compression can reduce scannability.'], implemented: true, legacyIds: ['jpeg'] },
   { id: 'zip_batch', label: 'ZIP batch export', extension: 'zip', mimeType: 'application/zip', supportsTransparency: false, supportsVector: false, supportsBatch: true, recommendedUse: 'Batch QR delivery.', warnings: ['Requires batch export packaging.'], implemented: false },
-  { id: 'csv_scan_results', label: 'CSV scan results', extension: 'csv', mimeType: 'text/csv', supportsTransparency: false, supportsVector: false, supportsBatch: true, recommendedUse: 'Spreadsheet scan logs.', warnings: [], implemented: false },
-  { id: 'json_scan_results', label: 'JSON scan results', extension: 'json', mimeType: 'application/json', supportsTransparency: false, supportsVector: false, supportsBatch: true, recommendedUse: 'Structured scan-result integration.', warnings: [], implemented: false }
+  { id: 'csv_scan_results', label: 'CSV scan results', extension: 'csv', mimeType: 'text/csv', supportsTransparency: false, supportsVector: false, supportsBatch: true, recommendedUse: 'Spreadsheet scan logs.', warnings: [], implemented: true },
+  { id: 'json_scan_results', label: 'JSON scan results', extension: 'json', mimeType: 'application/json', supportsTransparency: false, supportsVector: false, supportsBatch: true, recommendedUse: 'Structured scan-result integration.', warnings: [], implemented: true }
 ];
 
 export const implementedExportFormats = exportFormats.filter((format) => format.implemented);
