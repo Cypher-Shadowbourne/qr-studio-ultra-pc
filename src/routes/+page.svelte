@@ -3016,7 +3016,17 @@
   // --- SAVE TO NATIVE GALLERY ---
   async function saveImage() {
     const isScanResults = saveFormat === "csv_scan_results" || saveFormat === "json_scan_results";
+    const isZipBatch = saveFormat === "zip_batch";
     
+    if (isZipBatch) {
+      if (batchResults.length === 0) {
+        showSaveToastMessage("No batch results to export. Generate a batch first.", "info");
+        return;
+      }
+      await saveAllBatchAsZip();
+      return;
+    }
+
     if (isScanResults) {
       if (generationHistory.length === 0) {
         showSaveToastMessage("No scan results to export.", "info");
