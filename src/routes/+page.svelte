@@ -10,6 +10,7 @@
   import QrQualityReportComp from "$lib/components/QrQualityReport.svelte";
   import PrintProductionModal from "$lib/components/PrintProductionModal.svelte";
   import BrandKitSaveModal from "$lib/components/BrandKitSaveModal.svelte";
+  import ProjectLibraryPanel from "$lib/components/ProjectLibraryPanel.svelte";
   import { generateQrQualityReport, type QrQualityInput } from "$lib/quality/qrQualityReport";
   import type { ScanResult } from "$lib/scanner/types";
   import { exportFormats } from "$lib/data/exportFormats";
@@ -1894,6 +1895,20 @@
     savedTemplates = savedTemplates.filter((item) => item.id !== id);
     persistSavedTemplates();
     showSaveToastMessage("Template removed.", "info");
+  }
+
+  function applyProjectDesign(settings: Record<string, any>): boolean {
+    const ok = applyStyleTemplate(settings);
+    if (ok) {
+      if (generationTimer) {
+        clearTimeout(generationTimer);
+        generationTimer = null;
+      }
+      tick().then(() => {
+        if (buildFinalQrData().trim()) runGeneration();
+      });
+    }
+    return ok;
   }
 
   function loadGenerationHistory() {
@@ -4979,6 +4994,11 @@
 
     <section class="advanced-tools-grid tools-column" aria-label="Advanced tools">
       <h2 class="column-title">Tools</h2>
+      <ProjectLibraryPanel
+        onSave={getStyleTemplateSnapshot}
+        onLoad={applyProjectDesign}
+        onToast={showSaveToastMessage}
+      />
       <fieldset class="panel section-card advanced-tool-card">
         <legend>Batch Generation</legend>
         <div class="field-head">
@@ -5286,7 +5306,7 @@
         <div class="row split brand-kit-row">
           <label class="select-field full-width">Select Identity
             <select bind:value={selectedBrandKitId} on:change={handleBrandKitChange}>
-              <option value="">-- Choose a Brand Kit --</option>
+              <option value=""> Choose a Brand Kit </option>
               <optgroup label="Default Identities">
                 {#each defaultBrandKits as kit}
                   <option value={kit.id}>{kit.name}</option>
