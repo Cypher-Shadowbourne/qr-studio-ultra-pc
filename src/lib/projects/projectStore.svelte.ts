@@ -107,6 +107,36 @@ function createProjectStore() {
             return design;
         },
 
+        renameDesign(projectId: string, designId: string, name: string) {
+            const pIdx = projects.findIndex(p => p.id === projectId);
+            if (pIdx === -1) return;
+            const dIdx = projects[pIdx].designs.findIndex(d => d.id === designId);
+            if (dIdx === -1) return;
+            const updated = [...projects[pIdx].designs];
+            updated[dIdx] = { ...updated[dIdx], name: (name.trim() || 'Untitled Design').slice(0, 48) };
+            projects[pIdx] = { ...projects[pIdx], designs: updated };
+            persist();
+        },
+
+        duplicateDesign(projectId: string, designId: string) {
+            const pIdx = projects.findIndex(p => p.id === projectId);
+            if (pIdx === -1) return null;
+            const original = projects[pIdx].designs.find(d => d.id === designId);
+            if (!original) return null;
+            const copy: ProjectDesign = {
+                id: `design_${Date.now()}`,
+                name: `${original.name} (copy)`.slice(0, 48),
+                createdAt: dateLabel(),
+                settings: { ...original.settings }
+            };
+            const dIdx = projects[pIdx].designs.findIndex(d => d.id === designId);
+            const designs = [...projects[pIdx].designs];
+            designs.splice(dIdx + 1, 0, copy);
+            projects[pIdx] = { ...projects[pIdx], designs };
+            persist();
+            return copy;
+        },
+
         deleteDesign(projectId: string, designId: string) {
             const index = projects.findIndex(p => p.id === projectId);
             if (index === -1) return;

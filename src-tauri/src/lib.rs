@@ -1017,6 +1017,8 @@ struct GradientStopOption {
 #[derive(serde::Deserialize)]
 struct QrOptions {
     data: String,
+    #[serde(rename = "errorCorrection")]
+    error_correction: Option<String>,
     color1: String,
     color2: String,
     color3: Option<String>,
@@ -1117,6 +1119,24 @@ struct QrOptions {
     stop2: Option<f32>,
     stop3: Option<f32>,
     stop4: Option<f32>,
+}
+
+fn qr_error_correction_level(value: Option<&str>) -> ErrorCorrectionLevel {
+    match value.unwrap_or("H").trim().to_ascii_uppercase().as_str() {
+        "L" => ErrorCorrectionLevel::L,
+        "M" => ErrorCorrectionLevel::M,
+        "Q" => ErrorCorrectionLevel::Q,
+        _ => ErrorCorrectionLevel::H,
+    }
+}
+
+fn fast_qr_error_correction_level(value: Option<&str>) -> fast_qr::ECL {
+    match value.unwrap_or("H").trim().to_ascii_uppercase().as_str() {
+        "L" => fast_qr::ECL::L,
+        "M" => fast_qr::ECL::M,
+        "Q" => fast_qr::ECL::Q,
+        _ => fast_qr::ECL::H,
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1953,7 +1973,9 @@ fn build_base_qr_svg(options: &QrOptions, size: u32) -> Result<String, String> {
         .data(&options.data)
         .size(size)
         .margin(12)
-        .qr_options(QROptions::new().with_error_correction_level(ErrorCorrectionLevel::H))
+        .qr_options(QROptions::new().with_error_correction_level(qr_error_correction_level(
+            options.error_correction.as_deref(),
+        )))
         .dots_options(dots)
         .corners_square_options(
             CornersSquareOptions::new(map_corner_square_type(&options.eye_shape))
@@ -2760,6 +2782,7 @@ fn build_svg_qr(options: &QrOptions) -> Result<String, String> {
 
 #[tauri::command]
 fn generate_ultra_qr(options: QrOptions) -> Result<String, String> {
+    let error_correction = fast_qr_error_correction_level(options.error_correction.as_deref());
     let data = options.data;
     let color1 = options.color1;
     let color2 = options.color2;
@@ -2777,7 +2800,7 @@ fn generate_ultra_qr(options: QrOptions) -> Result<String, String> {
     let logo_opacity_percent = options.logo_opacity.unwrap_or(100).clamp(15, 100);
 
     let qrcode = QRBuilder::new(data)
-        .ecl(fast_qr::ECL::H)
+        .ecl(error_correction)
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -3282,6 +3305,21 @@ mod tests {
     }
 
     #[test]
+    fn test_qr_error_correction_level_uses_requested_level() {
+        assert_eq!(qr_error_correction_level(Some("M")), ErrorCorrectionLevel::M);
+        assert_eq!(qr_error_correction_level(Some("q")), ErrorCorrectionLevel::Q);
+        assert_eq!(qr_error_correction_level(Some("invalid")), ErrorCorrectionLevel::H);
+    }
+
+    #[test]
+    fn test_fast_qr_error_correction_level_uses_requested_level() {
+        assert_eq!(fast_qr_error_correction_level(Some("L")).to_string(), "L");
+        assert_eq!(fast_qr_error_correction_level(Some("M")).to_string(), "M");
+        assert_eq!(fast_qr_error_correction_level(Some("Q")).to_string(), "Q");
+        assert_eq!(fast_qr_error_correction_level(None).to_string(), "H");
+    }
+
+    #[test]
     fn test_build_svg_qr_with_frame_contains_overlay_markup() {
         let mut logo_buffer = Cursor::new(Vec::new());
         image::DynamicImage::ImageRgba8(RgbaImage::from_pixel(2, 2, Rgba([0, 170, 136, 255])))
@@ -3294,6 +3332,7 @@ mod tests {
 
         let options = QrOptions {
             data: "https://example.com".to_string(),
+            error_correction: Some("H".to_string()),
             color1: "#000000".to_string(),
             color2: "#222222".to_string(),
             color3: Some("#444444".to_string()),

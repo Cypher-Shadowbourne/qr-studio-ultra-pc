@@ -11,7 +11,13 @@
   import PrintProductionModal from "$lib/components/PrintProductionModal.svelte";
   import BrandKitSaveModal from "$lib/components/BrandKitSaveModal.svelte";
   import ProjectLibraryPanel from "$lib/components/ProjectLibraryPanel.svelte";
-  import { generateQrQualityReport, type QrQualityInput } from "$lib/quality/qrQualityReport";
+  import {
+    generateQrQualityReport,
+    recommendErrorCorrection,
+    type ErrorCorrectionLevel,
+    type ErrorCorrectionMode,
+    type QrQualityInput
+  } from "$lib/quality/qrQualityReport";
   import type { ScanResult } from "$lib/scanner/types";
   import { exportFormats } from "$lib/data/exportFormats";
   import { defaultBrandKits, type BrandKit } from "$lib/data/defaultBrandKits";
@@ -273,6 +279,8 @@
   let bgShape = "square";
   let mainShape = "square";
   let fillType = "Solid";
+  let eccMode: ErrorCorrectionMode = "auto";
+  let manualEccLevel: ErrorCorrectionLevel = "Q";
   let color1 = "#000000";
   let color2 = "#1a73e8";
   let color3 = "#ff416c";
@@ -365,6 +373,10 @@
     
     if (kit.ringStyle) ringStyle = kit.ringStyle as RingStyleId;
     if (kit.ringGlowMode) glowMode = kit.ringGlowMode as RingGlowMode;
+    if (kit.errorCorrection) {
+      eccMode = "manual";
+      manualEccLevel = sanitizeEccLevel(kit.errorCorrection, manualEccLevel);
+    }
     
     if (kit.logoDataUrl) {
       logoBase64 = kit.logoDataUrl;
@@ -410,6 +422,19 @@
     value === "Linear" || value === "Linear Gradient" ? "Linear" : "Solid";
   const sanitizeColorMode = (value: string) =>
     value?.toLowerCase() === "gradient" ? "gradient" : "solid";
+  const sanitizeEccMode = (value: unknown): ErrorCorrectionMode =>
+    value === "manual" ? "manual" : "auto";
+  const sanitizeEccLevel = (value: unknown, fallback: ErrorCorrectionLevel = "Q"): ErrorCorrectionLevel =>
+    value === "L" || value === "M" || value === "Q" || value === "H" ? value : fallback;
+
+  function applyErrorCorrectionSelection(value: string) {
+    if (value === "auto") {
+      eccMode = "auto";
+      return;
+    }
+    eccMode = "manual";
+    manualEccLevel = sanitizeEccLevel(value, manualEccLevel);
+  }
 
   function hashText(value: string) {
     let hash = 0;
@@ -491,7 +516,7 @@
         frameTextRadius, frameTextSpacing,
         frameTextTop, frameTextTopMode, frameTextTopSize, frameTextTopColor, matchTextTopStyle, transparentTextTopBg,
         frameTextTopRadius, frameTextTopSpacing,
-        bgShape, mainShape, fillType, color1, color2, color3, color4, useFourthStop, bgColor,
+        bgShape, mainShape, fillType, eccMode, manualEccLevel, color1, color2, color3, color4, useFourthStop, bgColor,
         eyeShape, eyeOut, eyeIn, logoBase64, logoSizePercent, logoOpacityPercent,
         ringStyle, ringColor, ringColor2, ringColor3, ringColor4, ringUseFourthStop,
         ringColorMode, ringGradientMode, 
@@ -508,6 +533,8 @@
   $: mainShape = sanitizeShape(mainShape, "square");
   $: eyeShape = sanitizeShape(eyeShape, "square");
   $: fillType = sanitizeFillType(fillType);
+  $: eccMode = sanitizeEccMode(eccMode);
+  $: manualEccLevel = sanitizeEccLevel(manualEccLevel);
   $: ringColorMode = sanitizeColorMode(ringColorMode);
   $: centerOverlayColorMode = sanitizeColorMode(centerOverlayColorMode);
   let logoName = "";
@@ -661,6 +688,21 @@
   const historyStorageKey = "qr-studio-ultra.history";
   $: currentScannability = getScannabilityScore(buildFinalQrData());
 
+  $: hasActiveCenterOverlay = !!logoBase64 && centerOverlayMode !== "none" && (centerOverlayMode !== "match" || enableFrame);
+  $: recommendedErrorCorrection = recommendErrorCorrection({
+    payload: buildFinalQrData(),
+    hasGradient: fillType !== "Solid",
+    logoSizePercent,
+    hasLogo: !!logoBase64,
+    mainShape,
+    isStyled: mainShape !== "square" || fillType !== "Solid" || bgShape !== "square",
+    hasOverlayFrame: enableFrame,
+    hasCenterOverlay: hasActiveCenterOverlay,
+    isPrintUse: false
+  });
+  $: effectiveEccLevel = eccMode === "auto" ? recommendedErrorCorrection : manualEccLevel;
+  $: errorCorrectionSelection = eccMode === "auto" ? "auto" : manualEccLevel;
+
   $: qualityReportInput = {
     payload: buildFinalQrData(),
     foregroundColors: (fillType === "Solid" ? [color1] : [color1, color2, color3, ...(useFourthStop ? [color4] : []), ...customGradientStops.map(s => s.color)]),
@@ -668,9 +710,13 @@
     hasGradient: fillType !== "Solid",
     logoSizePercent: logoSizePercent,
     hasLogo: !!logoBase64,
-    errorCorrectionLevel: 'H' as const, // Hardcoded in backend for now
+    errorCorrectionLevel: effectiveEccLevel,
+    errorCorrectionMode: eccMode,
     mainShape: mainShape,
-    isStyled: mainShape !== "square" || fillType !== "Solid",
+    isStyled: mainShape !== "square" || fillType !== "Solid" || bgShape !== "square",
+    hasOverlayFrame: enableFrame,
+    hasCenterOverlay: hasActiveCenterOverlay,
+    isPrintUse: false,
     hasQuietZone: true // UI usually enforces this by default in the generated QR
   } satisfies QrQualityInput;
 
@@ -1645,7 +1691,8 @@
       waPhone, waMsg, cryptoAddr, cryptoType, cryptoAmount, cryptoLabel, cryptoMessage,
       walletName, eventTitle, eventStart, eventEnd, eventLoc, socialUser, socialPlatform,
       zoomMeetingId, zoomPass, linkedinUser, ytHandle, tiktokUser,
-      bgShape, mainShape, fillType, color1, color2, color3, color4, useFourthStop, bgColor,
+      bgShape, mainShape, fillType, eccMode, manualEccLevel, errorCorrection: effectiveEccLevel,
+      color1, color2, color3, color4, useFourthStop, bgColor,
       eyeShape, eyeOut, eyeIn, enableFrame, frameText, frameTextTop, frameTextMode,
       frameTextTopMode, frameTextRadius, frameTextTopRadius, frameTextSpacing,
       frameTextTopSpacing, frameTextSize, frameTextTopSize, frameTextColor,
@@ -1726,6 +1773,19 @@
     bgShape = settings.bgShape ?? bgShape;
     mainShape = settings.mainShape ?? mainShape;
     fillType = settings.fillType ?? fillType;
+    if (settings.eccMode === "auto" || settings.errorCorrectionMode === "auto") {
+      eccMode = "auto";
+      manualEccLevel = sanitizeEccLevel(settings.manualEccLevel, manualEccLevel);
+    } else if (settings.eccMode === "manual") {
+      eccMode = "manual";
+      manualEccLevel = sanitizeEccLevel(settings.manualEccLevel ?? settings.errorCorrection, manualEccLevel);
+    } else if (settings.errorCorrectionMode === "manual") {
+      eccMode = "manual";
+      manualEccLevel = sanitizeEccLevel(settings.manualEccLevel ?? settings.errorCorrection, manualEccLevel);
+    } else if (settings.errorCorrectionMode || settings.errorCorrection) {
+      eccMode = "manual";
+      manualEccLevel = sanitizeEccLevel(settings.errorCorrectionMode ?? settings.errorCorrection, manualEccLevel);
+    }
     color1 = settings.color1 ?? color1;
     color2 = settings.color2 ?? color2;
     color3 = settings.color3 ?? color3;
@@ -4191,6 +4251,7 @@
       eyeOut,
       eyeIn,
       fillType,
+      errorCorrection: effectiveEccLevel,
       mainShape,
       bgShape,
       eyeShape,
@@ -4271,6 +4332,7 @@
         gradientPresetId: selectedGradientPreset,
         ringStyle: ringStyle,
         ringGlowMode: glowMode,
+        errorCorrection: effectiveEccLevel,
         logoDataUrl: logoBase64
       }}
       on:close={() => showBrandKitSaveModal = false}
@@ -5209,20 +5271,12 @@
       {#if qrImagePng}
         <div class="preview-area">
           <img src={qrImagePng} alt="QR Preview" />
-          <div class={`scan-score-card preview-score ${currentScannability.className}`}>
-            <div class="scan-score-head">
-              <div>
-                <div class="scan-score-label">Real-Time Scannability</div>
-                <strong>{currentScannability.label}</strong>
-              </div>
-              <span>{currentScannability.score}%</span>
-            </div>
-            <div class="scan-score-bar">
-              <span style={`width: ${currentScannability.score}%`}></span>
-            </div>
-          </div>
-          
-          <QrQualityReportComp report={currentQualityReport} />
+          <QrQualityReportComp
+            report={currentQualityReport}
+            scannability={currentScannability}
+            eccSelection={errorCorrectionSelection}
+            onEccChange={applyErrorCorrectionSelection}
+          />
 
           <div class="quick-export-row">
             <button class="mini-action" type="button" on:click={() => quickSave("png")}>Download PNG</button>
@@ -5375,7 +5429,7 @@
             </select>
           </label>
         </div>
-        
+
         <div class="gradient-preset-row">
           <span class="select-field">Gradient Preset</span>
           <details class="gradient-dropdown">
@@ -6090,7 +6144,7 @@
 
     .preview-panel {
       position: sticky;
-      top: 94px;
+      top: 22px;
     }
   }
 
@@ -6158,10 +6212,6 @@
     margin-bottom: 0 !important;
   }
 
-  .preview-panel .print-title-panel {
-    display: none;
-  }
-
   .create-print-title {
     margin-top: 0;
     padding: 10px;
@@ -6196,14 +6246,6 @@
   .preview-panel .preview-area img {
     width: min(100%, 520px);
     height: auto;
-    margin-inline: auto;
-  }
-
-  .preview-column .qr-preview-frame,
-  .preview-column .preview-frame,
-  .preview-column .qr-card {
-    width: 100%;
-    max-width: 100%;
     margin-inline: auto;
   }
 
@@ -7010,58 +7052,6 @@
   .crop-adjustments { text-align: left; background-color: #1a1a22; border: 1px solid rgba(33, 212, 253, 0.2); }
   .sub-label { font-size: 0.8rem; color: #888; margin: 0 0 10px 0; }
   .sub-note { margin: 10px 0 0 0; color: #93a4b8; font-size: 0.84rem; line-height: 1.4; }
-  .scan-score-card {
-    padding: 13px;
-    border-radius: 8px;
-    background: #0d1117;
-    border: 1px solid #263848;
-  }
-  .scan-score-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .scan-score-head strong {
-    display: block;
-    color: #f7fbff;
-    font-size: 1.05rem;
-  }
-  .scan-score-head > span {
-    color: #ffffff;
-    font-size: 1.25rem;
-    font-weight: 900;
-  }
-  .scan-score-label {
-    color: #8fa4b9;
-    font-size: 0.74rem;
-    font-weight: 900;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .scan-score-bar {
-    height: 9px;
-    margin-top: 10px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: #06090d;
-    border: 1px solid #22303d;
-  }
-  .scan-score-bar span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    transition: width 180ms ease;
-  }
-  .scan-score-card.strong .scan-score-bar span { background: #16a66f; }
-  .scan-score-card.good .scan-score-bar span { background: #9fb943; }
-  .scan-score-card.warning .scan-score-bar span { background: #c8902f; }
-  .scan-score-card.danger .scan-score-bar span { background: #bd4545; }
-  .scan-score-card.empty .scan-score-bar span { background: transparent; }
-  .preview-score {
-    width: 100%;
-    box-sizing: border-box;
-  }
   .compact-list {
     display: flex;
     flex-direction: column;
