@@ -38,6 +38,7 @@ export interface QrQualityInput {
   hasCenterOverlay: boolean;
   isPrintUse: boolean;
   hasQuietZone: boolean;
+  quietZoneMode?: string;
 }
 
 function channel(hex: string, start: number) {
@@ -129,8 +130,19 @@ export function generateQrQualityReport(input: QrQualityInput): QrQualityReport 
   }
 
   // 2. Quiet Zone
-  let quietZoneScore = input.hasQuietZone ? 100 : 30;
-  if (!input.hasQuietZone) {
+  let quietZoneScore = 100;
+  const qz = input.quietZoneMode || 'standard';
+  
+  if (qz === 'compact') {
+    quietZoneScore = 70;
+    issues.push({
+      severity: 'info',
+      title: 'Compact Quiet Zone',
+      message: 'A 2-module quiet zone is generally safe for digital screens but risky for distance scanning.',
+      recommendation: 'Use Standard or Print-safe for printed marketing materials.'
+    });
+  } else if (!input.hasQuietZone) {
+    quietZoneScore = 30;
     score -= 20;
     issues.push({
       severity: 'danger',

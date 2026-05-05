@@ -7,6 +7,7 @@
   import { generateAiMagicDesign, getProviderLabel } from "$lib/aiService";
   import Settings from "./Settings.svelte";
   import ScanHubModal from "$lib/scanner/ScanHubModal.svelte";
+  import RareQrOptionsPanel from "$lib/components/RareQrOptionsPanel.svelte";
   import QrQualityReportComp from "$lib/components/QrQualityReport.svelte";
   import PrintProductionModal from "$lib/components/PrintProductionModal.svelte";
   import BrandKitSaveModal from "$lib/components/BrandKitSaveModal.svelte";
@@ -286,6 +287,9 @@
   let mainShape = "square";
   let fillType = "Solid";
   let eccMode: ErrorCorrectionMode = "auto";
+  let versionLock = "auto";
+  let quietZone = "auto";
+  let maskPattern = "auto";
   let manualEccLevel: ErrorCorrectionLevel = "Q";
   let color1 = "#000000";
   let color2 = "#1a73e8";
@@ -781,10 +785,18 @@
     hasOverlayFrame: enableFrame,
     hasCenterOverlay: hasActiveCenterOverlay,
     isPrintUse: false,
-    hasQuietZone: true // UI usually enforces this by default in the generated QR
+    hasQuietZone: true, // UI usually enforces this by default in the generated QR
+    quietZoneMode: quietZone
   } satisfies QrQualityInput;
 
   $: currentQualityReport = generateQrQualityReport(qualityReportInput);
+
+  let versionWarning = "";
+  $: {
+    // Basic heuristic to check if data might be too large for a version
+    // In a real app we might want to call a "check" command in Rust
+    // but for now we'll handle it via the error from runGeneration
+  }
 
   // --- NEW: Interactive Crop State ---
   let showCropModal = false;
@@ -4170,6 +4182,7 @@
     const finalData = buildFinalQrData();
 
     try {
+      versionWarning = "";
       const rustImageB64 = await invoke<string>("generate_ultra_qr", {
         options: buildQrRenderOptions(finalData)
       });
@@ -4405,7 +4418,12 @@
       img.src = rustImageB64;
     } catch (e: unknown) {
       console.error(e);
-      showSaveToastMessage("Error generating QR: " + getErrorMessage(e), "error");
+      const msg = getErrorMessage(e);
+      if (msg.includes("Data too big")) {
+        versionWarning = msg;
+      } else {
+        showSaveToastMessage("Error generating QR: " + msg, "error");
+      }
       loading = false;
       manualGenerationRequested = false;
     }
@@ -4520,7 +4538,9 @@
       centerOverlayColor4,
       centerOverlayUseFourthStop,
       centerOverlayGradientMode,
-      centerOverlayColorMode
+      centerOverlayColorMode,
+      versionLock,
+      quietZone
     };
   }
 
@@ -5520,6 +5540,13 @@
             scannability={currentScannability}
             eccSelection={errorCorrectionSelection}
             onEccChange={applyErrorCorrectionSelection}
+          />
+
+          <RareQrOptionsPanel
+            bind:versionLock={versionLock}
+            bind:quietZone={quietZone}
+            versionWarning={versionWarning}
+            density={currentQualityReport?.densityScore > 80 ? "Low" : currentQualityReport?.densityScore > 50 ? "Medium" : currentQualityReport?.densityScore > 20 ? "High" : "Extreme"}
           />
 
           <div class="quick-export-row">

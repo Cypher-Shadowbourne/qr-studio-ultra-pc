@@ -1208,6 +1208,10 @@ struct QrOptions {
     center_overlay_gradient_mode: Option<String>,
     #[serde(rename = "centerOverlayColorMode")]
     center_overlay_color_mode: Option<String>,
+    #[serde(rename = "versionLock")]
+    version_lock: Option<String>,
+    #[serde(rename = "quietZone")]
+    quiet_zone: Option<String>,
     stop1: Option<f32>,
     stop2: Option<f32>,
     stop3: Option<f32>,
@@ -3093,11 +3097,68 @@ fn generate_ultra_qr(options: QrOptions) -> Result<String, String> {
     let logo_b64 = options.logo_b64;
     let logo_size_percent = options.logo_size.unwrap_or(22).clamp(10, 36);
     let logo_opacity_percent = options.logo_opacity.unwrap_or(100).clamp(15, 100);
+    let version_lock = options.version_lock.as_deref().unwrap_or("auto");
 
-    let qrcode = QRBuilder::new(data)
-        .ecl(error_correction)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let mut builder = QRBuilder::new(data);
+    builder.ecl(error_correction);
+
+    if version_lock != "auto" {
+        if let Ok(v_num) = version_lock.parse::<u8>() {
+            let version = match v_num {
+                1 => fast_qr::Version::V01,
+                2 => fast_qr::Version::V02,
+                3 => fast_qr::Version::V03,
+                4 => fast_qr::Version::V04,
+                5 => fast_qr::Version::V05,
+                6 => fast_qr::Version::V06,
+                7 => fast_qr::Version::V07,
+                8 => fast_qr::Version::V08,
+                9 => fast_qr::Version::V09,
+                10 => fast_qr::Version::V10,
+                11 => fast_qr::Version::V11,
+                12 => fast_qr::Version::V12,
+                13 => fast_qr::Version::V13,
+                14 => fast_qr::Version::V14,
+                15 => fast_qr::Version::V15,
+                16 => fast_qr::Version::V16,
+                17 => fast_qr::Version::V17,
+                18 => fast_qr::Version::V18,
+                19 => fast_qr::Version::V19,
+                20 => fast_qr::Version::V20,
+                21 => fast_qr::Version::V21,
+                22 => fast_qr::Version::V22,
+                23 => fast_qr::Version::V23,
+                24 => fast_qr::Version::V24,
+                25 => fast_qr::Version::V25,
+                26 => fast_qr::Version::V26,
+                27 => fast_qr::Version::V27,
+                28 => fast_qr::Version::V28,
+                29 => fast_qr::Version::V29,
+                30 => fast_qr::Version::V30,
+                31 => fast_qr::Version::V31,
+                32 => fast_qr::Version::V32,
+                33 => fast_qr::Version::V33,
+                34 => fast_qr::Version::V34,
+                35 => fast_qr::Version::V35,
+                36 => fast_qr::Version::V36,
+                37 => fast_qr::Version::V37,
+                38 => fast_qr::Version::V38,
+                39 => fast_qr::Version::V39,
+                40 => fast_qr::Version::V40,
+                _ => fast_qr::Version::V01,
+            };
+            builder.version(version);
+        }
+    }
+
+    let qrcode = builder.build().map_err(|e| {
+        let err_msg = e.to_string();
+        if version_lock != "auto" && err_msg.to_lowercase().contains("data too big") {
+            format!("Data too big for Version {}. Increase version or use Auto.", version_lock)
+        } else {
+            err_msg
+        }
+    })?;
 
     let width = 600u32;
     let height = 600u32;
@@ -3139,7 +3200,12 @@ fn generate_ultra_qr(options: QrOptions) -> Result<String, String> {
     });
 
     let modules = qrcode.size as i32;
-    let margin = 4.0;
+    let margin = match options.quiet_zone.as_deref().unwrap_or("auto") {
+        "compact" => 2.0,
+        "standard" => 4.0,
+        "print-safe" => 6.0,
+        _ => 4.0, // "auto" or unknown
+    };
     let total_modules = modules as f32 + (margin * 2.0);
     let sample_offsets = [(0.25f32, 0.25f32), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
     let eye_coords = get_eye_coords(modules);
@@ -3420,6 +3486,7 @@ fn generate_ultra_qr(options: QrOptions) -> Result<String, String> {
     ))
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3678,6 +3745,8 @@ mod tests {
             center_overlay_use_fourth_stop: Some(true),
             center_overlay_gradient_mode: Some("custom".to_string()),
             center_overlay_color_mode: Some("solid".to_string()),
+            version_lock: Some("auto".to_string()),
+            quiet_zone: Some("auto".to_string()),
             stop1: None,
             stop2: None,
             stop3: None,
