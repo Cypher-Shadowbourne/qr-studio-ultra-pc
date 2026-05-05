@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import { implementedAiProviders } from '$lib/data/aiProviders';
+import type { BrandKit } from '$lib/data/defaultBrandKits';
 
 export type AiProvider = 'groq' | 'gemini' | 'deepseek' | 'openrouter' | 'openai';
 
@@ -14,6 +15,7 @@ const providerKeys: Record<AiProvider, string> = {
 };
 
 const providerStorageKey = 'qr_studio_ai_provider';
+const brandKitsStorageKey = 'qr_studio_brand_kits';
 const defaultProvider: AiProvider = 'groq';
 const providers = implementedAiProviders.map((provider) => provider.id) as AiProvider[];
 
@@ -34,6 +36,24 @@ function createSettingsStore() {
         openrouter: readStorage(providerKeys.openrouter),
         openai: readStorage(providerKeys.openai)
     });
+
+    let customBrandKits = $state<BrandKit[]>([]);
+    if (browser) {
+        const stored = localStorage.getItem(brandKitsStorageKey);
+        if (stored) {
+            try {
+                customBrandKits = JSON.parse(stored);
+            } catch (e) {
+                console.error("Failed to parse brand kits", e);
+            }
+        }
+    }
+
+    function saveBrandKits() {
+        if (browser) {
+            localStorage.setItem(brandKitsStorageKey, JSON.stringify(customBrandKits));
+        }
+    }
 
     return {
         get preferredAiProvider() { return preferredAiProvider; },
@@ -70,6 +90,22 @@ function createSettingsStore() {
         },
         clearGroqApiKey() {
             this.clearProviderApiKey('groq');
+        },
+        get customBrandKits() { return customBrandKits; },
+        addBrandKit(kit: BrandKit) {
+            customBrandKits.push(kit);
+            saveBrandKits();
+        },
+        updateBrandKit(kit: BrandKit) {
+            const index = customBrandKits.findIndex(k => k.id === kit.id);
+            if (index !== -1) {
+                customBrandKits[index] = kit;
+                saveBrandKits();
+            }
+        },
+        deleteBrandKit(id: string) {
+            customBrandKits = customBrandKits.filter(k => k.id !== id);
+            saveBrandKits();
         }
     };
 }

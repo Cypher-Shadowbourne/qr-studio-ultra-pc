@@ -211,7 +211,20 @@ All 18 presets correctly reference ring style IDs from `ringStyles.ts` and glow 
 
 ---
 
-### 1.15 `src/lib/data/printPresets.ts` (Previously 1.9)
+### 1.15 `src/lib/components/PrintProductionModal.svelte` (NEW)
+
+| Item | Detail |
+|------|--------|
+| Variable | `PrintProductionModal` |
+| Controls | Professional print workflow, physical size, layout, and quality guidance |
+| Location | `src/lib/components/PrintProductionModal.svelte` |
+| Risk | **LOW** — Advisory UI overlay, replaces legacy inline print logic. |
+
+**Status (2026-05-05):** Implemented polished modal-based print production. Replaced crude `print_sheet` logic. Includes mm/inch physical size controls, layout mode presets (Single, Sticker, Card, Label), and integration with `QrQualityReport` for real-time print-readiness warnings.
+
+---
+
+### 1.16 `src/lib/data/printPresets.ts` (Previously 1.9)
 
 | Item | Detail |
 |------|--------|
@@ -332,6 +345,13 @@ The following files were created to cover gaps found in `+page.svelte`:
 - Exports `encryptionAlgorithms`, `implementedEncryptionAlgorithms`, `defaultEncryptionAlgorithm`, and `normalizeEncryptionAlgorithm`
 - Wired into the Encrypt panel as the Encryption Algorithm selector
 - Default remains `chacha20-poly1305`
+
+### 2.8 `src/lib/data/defaultBrandKits.ts`
+- Created to support the new Brand Kits feature.
+- Defines `BrandKit` type.
+- Contains 6 professional default brand identities: QR Studio Ultra, Corporate Blue, Luxury Black Gold, Eco Green, Neon Cyber, Minimal Mono.
+- Wired into the Design column as the Brand Kit selector.
+- Supports custom kit persistence via `settingsStore`.
 
 ---
 

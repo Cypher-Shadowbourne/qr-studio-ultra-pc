@@ -8,9 +8,12 @@
   import Settings from "./Settings.svelte";
   import ScanHubModal from "$lib/scanner/ScanHubModal.svelte";
   import QrQualityReportComp from "$lib/components/QrQualityReport.svelte";
+  import PrintProductionModal from "$lib/components/PrintProductionModal.svelte";
+  import BrandKitSaveModal from "$lib/components/BrandKitSaveModal.svelte";
   import { generateQrQualityReport, type QrQualityInput } from "$lib/quality/qrQualityReport";
   import type { ScanResult } from "$lib/scanner/types";
   import { exportFormats } from "$lib/data/exportFormats";
+  import { defaultBrandKits, type BrandKit } from "$lib/data/defaultBrandKits";
   import { gradientPresets, type GradientPreset, type GradientStop } from "$lib/data/gradientPresets";
   import { implementedQrContentTypes } from "$lib/data/qrContentTypes";
   import {
@@ -338,6 +341,66 @@
   const baseQrCanvasSize = 600;
   let logoSizePercent = 22;
   let logoOpacityPercent = 100;
+
+  // --- Brand Kits ---
+  let showBrandKitSaveModal = false;
+  let selectedBrandKitId = "";
+  
+  $: allBrandKits = [...defaultBrandKits, ...settingsStore.customBrandKits];
+
+  function applyBrandKit(kit: BrandKit) {
+    if (!kit) return;
+    
+    color1 = kit.primaryColor;
+    color2 = kit.secondaryColor;
+    color3 = kit.accentColor;
+    if (kit.fourthColor) {
+      color4 = kit.fourthColor;
+      useFourthStop = true;
+    } else {
+      useFourthStop = false;
+    }
+    bgColor = kit.backgroundColor;
+    
+    if (kit.ringStyle) ringStyle = kit.ringStyle as RingStyleId;
+    if (kit.ringGlowMode) glowMode = kit.ringGlowMode as RingGlowMode;
+    
+    if (kit.logoDataUrl) {
+      logoBase64 = kit.logoDataUrl;
+      logoName = "Brand Kit Logo";
+    }
+
+    if (kit.gradientPresetId) {
+      selectedGradientPreset = kit.gradientPresetId;
+    }
+
+    showSaveToastMessage(`Applied Brand Kit: ${kit.name}`, "success");
+  }
+
+  function handleSaveBrandKit(event: CustomEvent<BrandKit>) {
+    settingsStore.addBrandKit(event.detail);
+    selectedBrandKitId = event.detail.id;
+    showSaveToastMessage("Brand Kit saved successfully", "success");
+  }
+
+  function handleDeleteCustomBrandKit(id: string) {
+    const kit = settingsStore.customBrandKits.find(k => k.id === id);
+    if (!kit) return;
+    if (confirm(`Are you sure you want to delete the "${kit.name}" Brand Kit?`)) {
+      settingsStore.deleteBrandKit(id);
+      if (selectedBrandKitId === id) selectedBrandKitId = "";
+      showSaveToastMessage("Brand Kit deleted", "info");
+    }
+  }
+
+  function handleBrandKitChange(e: Event) {
+    const id = (e.target as HTMLSelectElement).value;
+    if (!id) return;
+    const kit = allBrandKits.find(k => k.id === id);
+    if (kit) {
+      applyBrandKit(kit);
+    }
+  }
 
   let generationTimer: ReturnType<typeof setTimeout> | null = null;
   const sanitizeShape = (shape: string, fallback = "square") =>
@@ -2759,30 +2822,6 @@
     return compact.length > 140 ? `${compact.slice(0, 137)}...` : compact;
   }
 
-  async function printCode() {
-    if (!qrImagePng) return;
-    const printHeading = printTitle.trim() || generatedLabel;
-
-    if (isNativeMobileDevice()) {
-      try {
-        const msg = await invoke<string>("print_current_image", { b64: qrImagePng, title: printHeading });
-        showSaveToastMessage(msg, "info");
-      } catch (e) {
-      showSaveToastMessage("Could not open print dialog: " + e, "error");
-      }
-      showPrintPreviewModal = false;
-      return;
-    }
-
-    if (typeof window === "undefined" || typeof window.print !== "function") {
-      showSaveToastMessage("Printing is not available on this device.", "error");
-      return;
-    }
-
-    await tick();
-    window.print();
-    showPrintPreviewModal = false;
-  }
 
   function encodeTextToBase64(value: string): string {
     const bytes = new TextEncoder().encode(value);
@@ -4206,6 +4245,23 @@
       />
     {/if}
 
+    <BrandKitSaveModal
+      open={showBrandKitSaveModal}
+      currentDesign={{
+        primaryColor: color1,
+        secondaryColor: color2,
+        accentColor: color3,
+        fourthColor: useFourthStop ? color4 : undefined,
+        backgroundColor: bgColor,
+        gradientPresetId: selectedGradientPreset,
+        ringStyle: ringStyle,
+        ringGlowMode: glowMode,
+        logoDataUrl: logoBase64
+      }}
+      on:close={() => showBrandKitSaveModal = false}
+      on:save={handleSaveBrandKit}
+    />
+
     {#if scannerOpen}
     <div class="scanner-overlay">
       <div class="scanner-top-panel">
@@ -4404,35 +4460,41 @@
     {/if}
 
   {#if showPrintPreviewModal && qrImagePng}
-    <div class="print-modal-backdrop">
-      <div class="print-modal" role="dialog" aria-modal="true" aria-label="Print preview" tabindex="-1">
-        <div class="field-head">
-          <div>
-            <div class="recent-saves-head">Print Preview</div>
-            <p class="sub-note">Preview the current QR before opening the system print dialog.</p>
-          </div>
-          <button class="mini-action danger-mini" type="button" on:click={() => showPrintPreviewModal = false}>Cancel</button>
-        </div>
-        <label class="select-field full-width">Print Title
-          <input
-            type="text"
-            bind:value={printTitle}
-            placeholder="Add a custom title for printed sheets..."
-          />
-        </label>
-        <div class="print-preview-card">
-          <div class="print-brand">QR Studio Ultra</div>
-          <h1>{printTitle.trim() || generatedLabel}</h1>
-          <img src={qrImagePng} alt="Printable QR code preview" />
-          <p class="print-type">{dataType} code</p>
-          <p class="print-payload">{getPrintPayloadPreview()}</p>
-        </div>
-        <div class="print-modal-actions">
-          <button class="mini-action" type="button" on:click={() => showPrintPreviewModal = false}>Cancel</button>
-          <button class="save-btn primary-action" type="button" on:click={printCode}>Print</button>
-        </div>
-      </div>
-    </div>
+    <PrintProductionModal
+      open={showPrintPreviewModal}
+      qrImageDataUrl={qrImagePng}
+      payload={generatedPayload}
+      qualityReport={currentQualityReport}
+      currentTitle={printTitle}
+      designSettings={{
+        showTitle: true,
+        showPayload: true,
+        showFrame: true,
+        frameColor: color1
+      }}
+      onClose={() => showPrintPreviewModal = false}
+      onPrint={async (settings) => {
+        // Update local state with modal choices if needed for next time
+        printTitle = settings.title;
+        
+        await tick();
+        if (isNativeMobileDevice()) {
+          try {
+            const msg = await invoke<string>("print_current_image", { b64: qrImagePng, title: settings.title });
+            showSaveToastMessage(msg, "info");
+          } catch (e) {
+            showSaveToastMessage("Could not open print dialog: " + e, "error");
+          }
+        } else {
+          if (typeof window !== "undefined" && typeof window.print === "function") {
+            window.print();
+          } else {
+            showSaveToastMessage("Printing is not available on this device.", "error");
+          }
+        }
+        showPrintPreviewModal = false;
+      }}
+    />
   {/if}
 
   {#if showPcScannerModal}
@@ -4826,14 +4888,6 @@
             {isNativeMobileDevice() ? "SAVE TO GALLERY" : "SAVE IMAGE"}
           </button>
         </div>
-        <div class="sub-panel print-title-panel create-print-title">
-          <p class="sub-label">Print Title</p>
-          <input
-            type="text"
-            bind:value={printTitle}
-            placeholder="Add a custom title for printed sheets..."
-          />
-        </div>
         <div class="desktop-action-row">
           <button class="save-btn secondary-action" type="button" on:click={() => showPrintPreviewModal = true} disabled={!qrImagePng}>
             PRINT CODE
@@ -5226,6 +5280,52 @@
 
     <div class="right-panel design-column">
       <h2 class="column-title">Design</h2>
+
+      <fieldset class="panel section-card">
+        <legend>1. Brand Kits</legend>
+        <div class="row split brand-kit-row">
+          <label class="select-field full-width">Select Identity
+            <select bind:value={selectedBrandKitId} on:change={handleBrandKitChange}>
+              <option value="">-- Choose a Brand Kit --</option>
+              <optgroup label="Default Identities">
+                {#each defaultBrandKits as kit}
+                  <option value={kit.id}>{kit.name}</option>
+                {/each}
+              </optgroup>
+              {#if settingsStore.customBrandKits.length > 0}
+                <optgroup label="My Brand Kits">
+                  {#each settingsStore.customBrandKits as kit}
+                    <option value={kit.id}>{kit.name}</option>
+                  {/each}
+                </optgroup>
+              {/if}
+            </select>
+          </label>
+        </div>
+
+        <div class="row split mt-10">
+          <button
+            type="button"
+            class="save-btn secondary-action full-width"
+            style="height: 36px; font-size: 0.8rem;"
+            on:click={() => showBrandKitSaveModal = true}
+            title="Save current design as a new reusable Brand Kit"
+          >
+            + Save Current as Kit
+          </button>
+          {#if selectedBrandKitId && settingsStore.customBrandKits.some(k => k.id === selectedBrandKitId)}
+            <button
+              type="button"
+              class="save-btn secondary-action danger-mini"
+              style="height: 36px; width: auto; min-width: 60px; margin-left: 8px; font-size: 0.8rem;"
+              on:click={() => handleDeleteCustomBrandKit(selectedBrandKitId)}
+              title="Delete this custom brand kit"
+            >
+              Delete
+            </button>
+          {/if}
+        </div>
+      </fieldset>
 
       <fieldset class="panel section-card">
         <legend>2. Body & Colors</legend>
@@ -6132,41 +6232,6 @@
     padding: 24px;
     background: rgba(0, 0, 0, 0.72);
     backdrop-filter: blur(10px);
-  }
-  .print-modal {
-    width: min(720px, calc(100vw - 48px));
-    max-height: calc(100vh - 48px);
-    overflow: auto;
-    border-radius: 22px;
-    background: #14151d;
-    border: 1px solid rgba(255,255,255,0.16);
-    padding: 20px;
-    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.5);
-  }
-  .print-preview-card {
-    margin-top: 14px;
-    background: #ffffff;
-    color: #111827;
-    border-radius: 12px;
-    padding: 24px;
-    display: grid;
-    place-items: center;
-    text-align: center;
-  }
-  .print-preview-card h1 {
-    margin: 10px 0 16px;
-    color: #111827;
-    font-size: 1.45rem;
-  }
-  .print-preview-card img {
-    width: min(100%, 340px);
-    border-radius: 12px;
-  }
-  .print-modal-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 16px;
   }
   .scanner-modal-backdrop {
     position: fixed;
@@ -7434,13 +7499,6 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
-  }
-  .print-title-panel {
-    width: 100%;
-    margin-top: 0;
-  }
-  .print-title-panel input {
-    margin-bottom: 0;
   }
   .print-sheet { display: none; }
   .print-card {
