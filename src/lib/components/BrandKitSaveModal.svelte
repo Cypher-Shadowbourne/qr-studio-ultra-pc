@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import type { BrandKit } from '$lib/data/defaultBrandKits';
+  import { normalizeBrandKit, type BrandKit } from '$lib/data/defaultBrandKits';
 
   export let open = false;
   export let currentDesign: Partial<BrandKit> = {};
@@ -11,19 +11,34 @@
   let brandName = "";
   let brandNotes = "";
   let includeLogo = true;
+  let wasOpen = false;
 
-  $: if (open) {
+  $: if (open && !wasOpen) {
     brandName = "";
     brandNotes = "";
     includeLogo = !!currentDesign.logoDataUrl;
   }
+  $: wasOpen = open;
 
   function handleSave() {
     if (!brandName.trim()) return;
 
-    const newKit: BrandKit = {
+    const snapshot = currentDesign.designSnapshot && typeof currentDesign.designSnapshot === 'object'
+      ? { ...(currentDesign.designSnapshot as Record<string, any>) }
+      : undefined;
+    if (snapshot && !includeLogo) {
+      snapshot.logoBase64 = "";
+      snapshot.logoName = "";
+      snapshot.logoTrimmedWidth = 200;
+      snapshot.logoTrimmedHeight = 200;
+      snapshot.centerOverlayMode = "none";
+    }
+
+    const newKit: BrandKit = normalizeBrandKit({
       id: crypto.randomUUID(),
       name: brandName,
+      category: 'Premium',
+      description: brandNotes || 'Custom saved Brand Kit',
       notes: brandNotes,
       primaryColor: currentDesign.primaryColor || "#000000",
       secondaryColor: currentDesign.secondaryColor || "#000000",
@@ -31,15 +46,36 @@
       fourthColor: currentDesign.fourthColor,
       backgroundColor: currentDesign.backgroundColor || "#ffffff",
       gradientPresetId: currentDesign.gradientPresetId,
+      fillMode: currentDesign.fillMode,
+      mainShape: currentDesign.mainShape,
+      bgShape: currentDesign.bgShape,
+      eyeShape: currentDesign.eyeShape,
+      eyeOuterColor: currentDesign.eyeOuterColor,
+      eyeInnerColor: currentDesign.eyeInnerColor,
       ringStyle: currentDesign.ringStyle,
       ringGlowMode: currentDesign.ringGlowMode,
+      ringGlowColorSource: currentDesign.ringGlowColorSource,
+      centerOverlayStyle: currentDesign.centerOverlayStyle,
+      centerOverlayColorMode: currentDesign.centerOverlayColorMode,
+      frameEnabled: currentDesign.frameEnabled,
+      frameTextTop: currentDesign.frameTextTop,
+      frameTextBottom: currentDesign.frameTextBottom,
+      frameTextMode: currentDesign.frameTextMode,
+      eccMode: currentDesign.eccMode,
+      manualEccLevel: currentDesign.manualEccLevel,
       errorCorrection: currentDesign.errorCorrection,
       exportFormat: currentDesign.exportFormat,
       printSizeMm: currentDesign.printSizeMm,
       logoDataUrl: includeLogo ? currentDesign.logoDataUrl : undefined,
+      centerLogoDataUrl: includeLogo ? currentDesign.logoDataUrl : undefined,
+      designSnapshot: snapshot,
+      scannabilityRisk: 'low',
+      recommendedUse: 'Custom saved Brand Kit',
+      tags: ['Custom'],
+      builtIn: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
-    };
+    });
 
     dispatch('save', newKit);
     close();

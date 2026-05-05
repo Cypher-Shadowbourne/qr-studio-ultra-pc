@@ -4,7 +4,12 @@ export type ProjectDesign = {
     id: string;
     name: string;
     createdAt: string;
+    updatedAt?: string;
+    qrType?: string;
+    payloadPreview?: string;
+    qualityScore?: number;
     settings: Record<string, any>;
+    designSnapshot?: Record<string, any>;
 };
 
 export type Project = {
@@ -21,22 +26,54 @@ function dateLabel() {
     return new Date().toLocaleDateString([], { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
+function payloadPreview(snapshot: Record<string, any>) {
+    const raw = snapshot.qrData || snapshot.wifiSsid || snapshot.vCardFirst || snapshot.emailTo || snapshot.phoneNum || snapshot.dataType || '';
+    return String(raw || 'QR design').slice(0, 80);
+}
+
+export function normalizeProjectDesign(value: Partial<ProjectDesign> & Record<string, any>): ProjectDesign {
+    const snapshot = value.designSnapshot || value.settings || {};
+    return {
+        id: value.id || `design_${Date.now()}`,
+        name: (value.name || 'Untitled Design').slice(0, 48),
+        createdAt: value.createdAt || dateLabel(),
+        updatedAt: value.updatedAt || value.createdAt || dateLabel(),
+        qrType: value.qrType || snapshot.dataType || 'QR',
+        payloadPreview: value.payloadPreview || payloadPreview(snapshot),
+        qualityScore: value.qualityScore,
+        settings: snapshot,
+        designSnapshot: snapshot
+    };
+}
+
+export function normalizeProject(value: Partial<Project> & Record<string, any>): Project {
+    return {
+        id: value.id || `proj_${Date.now()}`,
+        name: (value.name || 'Untitled Project').slice(0, 48),
+        createdAt: value.createdAt || dateLabel(),
+        designs: Array.isArray(value.designs) ? value.designs.map(normalizeProjectDesign) : []
+    };
+}
+
 function createProjectStore() {
-    let projects = $state<Project[]>([]);
-    let activeProjectId = $state<string | null>(null);
+    let initialProjects: Project[] = [];
+    let initialActiveProjectId: string | null = null;
 
     if (browser) {
         try {
             const stored = localStorage.getItem(projectsKey);
-            if (stored) projects = JSON.parse(stored);
+            if (stored) initialProjects = JSON.parse(stored).map(normalizeProject);
         } catch (e) {
             console.error('Failed to parse projects', e);
         }
         const storedActive = localStorage.getItem(activeProjectKey);
-        if (storedActive && projects.find(p => p.id === storedActive)) {
-            activeProjectId = storedActive;
+        if (storedActive && initialProjects.find(p => p.id === storedActive)) {
+            initialActiveProjectId = storedActive;
         }
     }
+
+    let projects = $state<Project[]>(initialProjects);
+    let activeProjectId = $state<string | null>(initialActiveProjectId);
 
     function persist() {
         if (!browser) return;
@@ -93,12 +130,20 @@ function createProjectStore() {
         saveDesign(projectId: string, name: string, settings: Record<string, any>) {
             const index = projects.findIndex(p => p.id === projectId);
             if (index === -1) return null;
-            const design: ProjectDesign = {
+            const snapshot = settings.designSnapshot && typeof settings.designSnapshot === 'object'
+                ? settings.designSnapshot
+                : settings;
+            const design: ProjectDesign = normalizeProjectDesign({
                 id: `design_${Date.now()}`,
                 name: (name.trim() || 'Untitled Design').slice(0, 48),
                 createdAt: dateLabel(),
-                settings
-            };
+                updatedAt: dateLabel(),
+                qrType: snapshot.dataType || 'QR',
+                payloadPreview: payloadPreview(snapshot),
+                qualityScore: settings.qualityScore,
+                settings: snapshot,
+                designSnapshot: snapshot
+            });
             projects[index] = {
                 ...projects[index],
                 designs: [design, ...projects[index].designs]
@@ -127,7 +172,12 @@ function createProjectStore() {
                 id: `design_${Date.now()}`,
                 name: `${original.name} (copy)`.slice(0, 48),
                 createdAt: dateLabel(),
-                settings: { ...original.settings }
+                updatedAt: dateLabel(),
+                qrType: original.qrType,
+                payloadPreview: original.payloadPreview,
+                qualityScore: original.qualityScore,
+                settings: { ...(original.designSnapshot || original.settings) },
+                designSnapshot: { ...(original.designSnapshot || original.settings) }
             };
             const dIdx = projects[pIdx].designs.findIndex(d => d.id === designId);
             const designs = [...projects[pIdx].designs];

@@ -21,11 +21,11 @@
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
   function designTypeBadge(s: Record<string, any>): string {
-    return (s?.dataType || 'QR').slice(0, 8).toUpperCase();
+    return (s?.qrType || s?.dataType || 'QR').slice(0, 8).toUpperCase();
   }
 
   function designPreview(s: Record<string, any>): string {
-    const raw = s?.qrData || s?.wifiSsid || s?.vCardFirst || s?.emailTo || s?.phoneNum || '';
+    const raw = s?.payloadPreview || s?.qrData || s?.wifiSsid || s?.vCardFirst || s?.emailTo || s?.phoneNum || '';
     if (!raw) return '—';
     return raw.length > 30 ? raw.slice(0, 30) + '…' : raw;
   }
@@ -71,7 +71,7 @@
   }
 
   function handleLoadDesign(settings: Record<string, any>) {
-    const ok = onLoad(settings);
+    const ok = onLoad(settings.designSnapshot || settings.settings || settings);
     if (ok) onToast('Design loaded.', 'info');
   }
 
@@ -243,18 +243,18 @@
                 </div>
               {:else}
                 <div class="pl-design-top">
-                  <span class="pl-type-badge">{designTypeBadge(design.settings)}</span>
+                  <span class="pl-type-badge">{designTypeBadge(design)}</span>
                   <strong class="pl-design-name">{design.name}</strong>
                 </div>
-                <p class="pl-design-payload">{designPreview(design.settings)}</p>
+                <p class="pl-design-payload">{designPreview(design)}</p>
                 <div class="pl-design-footer">
-                  <span class="pl-design-date">{design.createdAt}</span>
+                  <span class="pl-design-date">{design.createdAt}{design.qualityScore ? ` · Q ${design.qualityScore}` : ''}</span>
                   <div class="pl-design-actions">
                     <button
                       type="button"
                       class="pl-btn pl-btn--primary pl-btn--sm"
                       aria-label="Load design {design.name}"
-                      on:click={() => handleLoadDesign(design.settings)}
+                      on:click={() => handleLoadDesign(design)}
                     >Load</button>
                     <button
                       type="button"

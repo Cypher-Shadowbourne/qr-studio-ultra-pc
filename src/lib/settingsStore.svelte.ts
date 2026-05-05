@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { implementedAiProviders } from '$lib/data/aiProviders';
-import type { BrandKit } from '$lib/data/defaultBrandKits';
+import { normalizeBrandKit, type BrandKit } from '$lib/data/defaultBrandKits';
 
 export type AiProvider = 'groq' | 'gemini' | 'deepseek' | 'openrouter' | 'openai';
 
@@ -42,7 +42,7 @@ function createSettingsStore() {
         const stored = localStorage.getItem(brandKitsStorageKey);
         if (stored) {
             try {
-                customBrandKits = JSON.parse(stored);
+                customBrandKits = JSON.parse(stored).map(normalizeBrandKit);
             } catch (e) {
                 console.error("Failed to parse brand kits", e);
             }
@@ -93,13 +93,13 @@ function createSettingsStore() {
         },
         get customBrandKits() { return customBrandKits; },
         addBrandKit(kit: BrandKit) {
-            customBrandKits.push(kit);
+            customBrandKits.push(normalizeBrandKit(kit));
             saveBrandKits();
         },
         updateBrandKit(kit: BrandKit) {
             const index = customBrandKits.findIndex(k => k.id === kit.id);
             if (index !== -1) {
-                customBrandKits[index] = kit;
+                customBrandKits[index] = normalizeBrandKit(kit);
                 saveBrandKits();
             }
         },

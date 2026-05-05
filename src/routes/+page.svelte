@@ -20,7 +20,13 @@
   } from "$lib/quality/qrQualityReport";
   import type { ScanResult } from "$lib/scanner/types";
   import { exportFormats } from "$lib/data/exportFormats";
-  import { defaultBrandKits, type BrandKit } from "$lib/data/defaultBrandKits";
+  import {
+    brandKitCategories,
+    defaultBrandKits,
+    normalizeBrandKit,
+    type BrandKit,
+    type BrandKitCategoryFilter
+  } from "$lib/data/defaultBrandKits";
   import { gradientPresets, type GradientPreset, type GradientStop } from "$lib/data/gradientPresets";
   import { implementedQrContentTypes } from "$lib/data/qrContentTypes";
   import {
@@ -354,45 +360,81 @@
   // --- Brand Kits ---
   let showBrandKitSaveModal = false;
   let selectedBrandKitId = "";
+  let selectedBrandKitCategory: BrandKitCategoryFilter = "All";
   
-  $: allBrandKits = [...defaultBrandKits, ...settingsStore.customBrandKits];
+  $: allBrandKits = [...defaultBrandKits, ...settingsStore.customBrandKits.map(normalizeBrandKit)];
+  $: filteredBrandKits = allBrandKits.filter((kit) =>
+    selectedBrandKitCategory === "All" ||
+    (selectedBrandKitCategory === "My Kits" ? !kit.builtIn : kit.category === selectedBrandKitCategory)
+  );
 
   function applyBrandKit(kit: BrandKit) {
     if (!kit) return;
-    
-    color1 = kit.primaryColor;
-    color2 = kit.secondaryColor;
-    color3 = kit.accentColor;
-    if (kit.fourthColor) {
-      color4 = kit.fourthColor;
-      useFourthStop = true;
+
+    const normalized = normalizeBrandKit(kit);
+    selectedBrandKitId = normalized.id;
+
+    if (normalized.designSnapshot) {
+      const ok = applyStyleTemplate(normalized.designSnapshot);
+      if (!ok) return;
     } else {
+      color1 = normalized.primaryColor;
+      color2 = normalized.secondaryColor;
+      color3 = normalized.accentColor;
+      bgColor = normalized.backgroundColor;
+      fillType = sanitizeFillType(normalized.fillMode ?? fillType);
+      mainShape = sanitizeShape(normalized.mainShape ?? mainShape, mainShape);
+      bgShape = sanitizeShape(normalized.bgShape ?? bgShape, bgShape);
+      eyeShape = sanitizeShape(normalized.eyeShape ?? eyeShape, eyeShape);
+      eyeOut = normalized.eyeOuterColor ?? normalized.primaryColor;
+      eyeIn = normalized.eyeInnerColor ?? normalized.primaryColor;
+
+      if (normalized.ringStyle) ringStyle = normalizeRingStyle(normalized.ringStyle);
+      if (normalized.ringGlowMode) glowMode = normalized.ringGlowMode as RingGlowMode;
+      if (normalized.ringGlowColorSource) glowColorSource = normalized.ringGlowColorSource as RingGlowColorSource;
+      if (normalized.centerOverlayStyle) centerOverlayStyle = normalizeRingStyle(normalized.centerOverlayStyle);
+      if (normalized.centerOverlayColorMode) centerOverlayColorMode = sanitizeColorMode(normalized.centerOverlayColorMode);
+      enableFrame = normalized.frameEnabled ?? enableFrame;
+      frameTextTop = normalized.frameTextTop ?? frameTextTop;
+      frameText = normalized.frameTextBottom ?? frameText;
+      frameTextMode = normalized.frameTextMode ?? frameTextMode;
+      selectedGradientPreset = normalized.gradientPresetId ?? "";
+      eccMode = normalized.eccMode ?? "auto";
+      manualEccLevel = sanitizeEccLevel(normalized.manualEccLevel ?? normalized.errorCorrection, manualEccLevel);
+
+      const logo = normalized.centerLogoDataUrl || normalized.logoDataUrl;
+      if (logo) {
+        logoBase64 = logo;
+        logoName = `${normalized.name} Logo`;
+      }
+    }
+
+    if (!normalized.designSnapshot && normalized.fourthColor) {
+      color4 = normalized.fourthColor;
+      useFourthStop = true;
+    } else if (!normalized.designSnapshot) {
       useFourthStop = false;
     }
-    bgColor = kit.backgroundColor;
-    
-    if (kit.ringStyle) ringStyle = kit.ringStyle as RingStyleId;
-    if (kit.ringGlowMode) glowMode = kit.ringGlowMode as RingGlowMode;
-    if (kit.errorCorrection) {
-      eccMode = "manual";
-      manualEccLevel = sanitizeEccLevel(kit.errorCorrection, manualEccLevel);
-    }
-    
-    if (kit.logoDataUrl) {
-      logoBase64 = kit.logoDataUrl;
-      logoName = "Brand Kit Logo";
-    }
 
-    if (kit.gradientPresetId) {
-      selectedGradientPreset = kit.gradientPresetId;
+    if (generationTimer) {
+      clearTimeout(generationTimer);
+      generationTimer = null;
     }
-
-    showSaveToastMessage(`Applied Brand Kit: ${kit.name}`, "success");
+    tick().then(() => {
+      if (buildFinalQrData().trim()) runGeneration();
+      if (currentQualityReport.level === "poor" || currentQualityReport.level === "risky") {
+        showSaveToastMessage("This Brand Kit may reduce scan reliability. Consider a print-safe kit or increase contrast.", "error");
+      } else {
+        showSaveToastMessage(`Applied Brand Kit: ${normalized.name}`, normalized.legacy ? "info" : "success");
+      }
+    });
   }
 
   function handleSaveBrandKit(event: CustomEvent<BrandKit>) {
-    settingsStore.addBrandKit(event.detail);
-    selectedBrandKitId = event.detail.id;
+    const kit = normalizeBrandKit(event.detail);
+    settingsStore.addBrandKit(kit);
+    selectedBrandKitId = kit.id;
+    selectedBrandKitCategory = "My Kits";
     showSaveToastMessage("Brand Kit saved successfully", "success");
   }
 
@@ -1114,10 +1156,24 @@
   }
 
   function triggerFileInput() { if (fileInput) fileInput.click(); }
+
+  function removeCenterLogo() {
+    logoName = "";
+    logoBase64 = "";
+    cropRawSrc = "";
+    showCropModal = false;
+    logoTrimmedWidth = 200;
+    logoTrimmedHeight = 200;
+    logoSizePercent = 22;
+    logoOpacityPercent = 100;
+    centerOverlayMode = "none";
+    if (fileInput) fileInput.value = "";
+  }
   
   // --- SMART AUTO-CROPPER LOGIC ---
   function handleLogoUpload(e: any) {
-    const file = e.target.files[0];
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
     if (!file) return;
     logoName = file.name;
     const reader = new FileReader();
@@ -1126,6 +1182,7 @@
       showCropModal = true;
     };
     reader.readAsDataURL(file);
+    input.value = "";
   }
 
   function onCropImgLoad() {
@@ -1704,7 +1761,8 @@
       centerOverlayMode, centerOverlayStyle, centerOverlayColor, centerOverlayColor2,
       centerOverlayColor3, centerOverlayColor4, centerOverlayUseFourthStop,
       centerOverlayGradientMode, centerOverlayColorMode, logoName, logoBase64,
-      logoTrimmedWidth, logoTrimmedHeight, logoSizePercent, logoOpacityPercent
+      logoTrimmedWidth, logoTrimmedHeight, logoSizePercent, logoOpacityPercent,
+      qualityScore: currentQualityReport.score
     };
 
     if (options.includeBatch) {
@@ -4330,10 +4388,26 @@
         fourthColor: useFourthStop ? color4 : undefined,
         backgroundColor: bgColor,
         gradientPresetId: selectedGradientPreset,
+        fillMode: fillType,
+        mainShape,
+        bgShape,
+        eyeShape,
+        eyeOuterColor: eyeOut,
+        eyeInnerColor: eyeIn,
         ringStyle: ringStyle,
         ringGlowMode: glowMode,
+        ringGlowColorSource: glowColorSource,
+        centerOverlayStyle,
+        centerOverlayColorMode,
+        frameEnabled: enableFrame,
+        frameTextTop,
+        frameTextBottom: frameText,
+        frameTextMode,
+        eccMode,
+        manualEccLevel,
         errorCorrection: effectiveEccLevel,
-        logoDataUrl: logoBase64
+        logoDataUrl: logoBase64,
+        designSnapshot: getStyleTemplateSnapshot()
       }}
       on:close={() => showBrandKitSaveModal = false}
       on:save={handleSaveBrandKit}
@@ -5289,10 +5363,59 @@
 
       <fieldset class="panel section-card preview-logo-panel">
         <legend>Center Logo & Overlay</legend>
-        <input type="file" accept="image/png, image/jpeg" bind:this={fileInput} on:change={handleLogoUpload} style="display: none;" />
-        <button class="upload-btn" on:click={triggerFileInput} class:has-logo={logoName !== ""}>
-          {logoName !== "" ? `Logo Loaded: ${logoName}` : "Upload Center Logo"}
-        </button>
+        <label for="center-logo-file" class="visually-hidden">Center logo file</label>
+        <input
+          id="center-logo-file"
+          type="file"
+          accept="image/png, image/jpeg"
+          bind:this={fileInput}
+          on:change={handleLogoUpload}
+          aria-label="Center logo file"
+          style="display: none;"
+        />
+
+        {#if logoBase64}
+          <div class="center-logo-card">
+            <div class="center-logo-preview">
+              <img src={logoBase64} alt="Current center logo preview" />
+              <div class="center-logo-meta">
+                <strong>{logoName || "Center Logo"}</strong>
+                <span>{logoSizePercent}% size · {logoOpacityPercent}% opacity</span>
+              </div>
+            </div>
+            <div class="center-logo-actions">
+              <button class="mini-action" type="button" on:click={triggerFileInput}>Replace Logo</button>
+              <button class="mini-action" type="button" on:click={triggerFileInput}>Change Logo</button>
+              <button
+                class="mini-action danger-mini"
+                type="button"
+                aria-label="Remove center logo"
+                on:click={removeCenterLogo}
+              >Remove Logo</button>
+            </div>
+            <div class="center-logo-sliders">
+              <label>
+                Logo Size
+                <div class="logo-slider-row">
+                  <input type="range" min="10" max="36" step="1" bind:value={logoSizePercent} />
+                  <span class="range-value">{logoSizePercent}%</span>
+                </div>
+              </label>
+              <label>
+                Logo Opacity
+                <div class="logo-slider-row">
+                  <input type="range" min="15" max="100" step="1" bind:value={logoOpacityPercent} />
+                  <span class="range-value">{logoOpacityPercent}%</span>
+                </div>
+              </label>
+            </div>
+          </div>
+        {:else}
+          <button class="upload-btn" type="button" on:click={triggerFileInput}>
+            Upload Center Logo
+          </button>
+        {/if}
+
         <div class="sub-panel mt-10">
           <p class="sub-label">Center Photo Overlay</p>
           <label class="select-field full-width">Inner Overlay Mode
@@ -5357,24 +5480,44 @@
 
       <fieldset class="panel section-card">
         <legend>1. Brand Kits</legend>
-        <div class="row split brand-kit-row">
-          <label class="select-field full-width">Select Identity
-            <select bind:value={selectedBrandKitId} on:change={handleBrandKitChange}>
-              <option value=""> Choose a Brand Kit </option>
-              <optgroup label="Default Identities">
-                {#each defaultBrandKits as kit}
-                  <option value={kit.id}>{kit.name}</option>
-                {/each}
-              </optgroup>
-              {#if settingsStore.customBrandKits.length > 0}
-                <optgroup label="My Brand Kits">
-                  {#each settingsStore.customBrandKits as kit}
-                    <option value={kit.id}>{kit.name}</option>
-                  {/each}
-                </optgroup>
-              {/if}
-            </select>
-          </label>
+        <div class="brand-kit-tabs" aria-label="Brand Kit categories">
+          {#each brandKitCategories as category}
+            <button
+              type="button"
+              class:active={selectedBrandKitCategory === category}
+              on:click={() => selectedBrandKitCategory = category}
+            >{category}</button>
+          {/each}
+        </div>
+
+        <div class="brand-kit-list">
+          {#each filteredBrandKits as kit (kit.id)}
+            <article class="brand-kit-card" class:active={selectedBrandKitId === kit.id}>
+              <div class="brand-kit-card-head">
+                <div>
+                  <strong>{kit.name}</strong>
+                  <span>{kit.category}{kit.legacy ? " · Legacy" : ""}</span>
+                </div>
+                <span class={`risk-badge ${kit.scannabilityRisk}`}>{kit.scannabilityRisk}</span>
+              </div>
+              <p>{kit.description || kit.recommendedUse}</p>
+              <div class="brand-kit-swatches" aria-label="Brand Kit colours">
+                <span style={`background:${kit.primaryColor}`}></span>
+                <span style={`background:${kit.secondaryColor}`}></span>
+                <span style={`background:${kit.accentColor}`}></span>
+                {#if kit.fourthColor}
+                  <span style={`background:${kit.fourthColor}`}></span>
+                {/if}
+                <span style={`background:${kit.backgroundColor}`}></span>
+              </div>
+              <div class="brand-kit-actions">
+                <button type="button" class="mini-action" on:click={() => applyBrandKit(kit)}>Apply</button>
+                {#if !kit.builtIn}
+                  <button type="button" class="mini-action danger-mini" on:click={() => handleDeleteCustomBrandKit(kit.id)}>Delete</button>
+                {/if}
+              </div>
+            </article>
+          {/each}
         </div>
 
         <div class="row split mt-10">
@@ -5387,17 +5530,6 @@
           >
             + Save Current as Kit
           </button>
-          {#if selectedBrandKitId && settingsStore.customBrandKits.some(k => k.id === selectedBrandKitId)}
-            <button
-              type="button"
-              class="save-btn secondary-action danger-mini"
-              style="height: 36px; width: auto; min-width: 60px; margin-left: 8px; font-size: 0.8rem;"
-              on:click={() => handleDeleteCustomBrandKit(selectedBrandKitId)}
-              title="Delete this custom brand kit"
-            >
-              Delete
-            </button>
-          {/if}
         </div>
       </fieldset>
 
@@ -5874,14 +6006,17 @@
   }
   .ai-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     margin-bottom: 12px;
     padding: 3px;
     background: rgba(0, 0, 0, 0.2);
     border-radius: 10px;
+    max-width: 100%;
+    overflow-x: hidden;
   }
   .ai-tab-btn {
-    flex: 1;
+    flex: 0 1 auto;
     background: transparent;
     border: none;
     padding: 6px 4px;
@@ -5892,6 +6027,7 @@
     cursor: pointer;
     transition: all 0.2s;
     white-space: nowrap;
+    min-width: fit-content;
   }
   .ai-tab-btn:hover {
     color: #fff;
@@ -6595,6 +6731,17 @@
   .logo-text h1 { font-size: 1.6rem; margin: 0; color: #fff; letter-spacing: -0.5px; font-weight: 800; }
   .ultra { background: var(--primary-gradient); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; font-weight: 900; }
   .pbess { font-size: 0.75rem; margin: 2px 0 0 0; color: #aaa; text-transform: uppercase; letter-spacing: 2px; font-weight: bold; }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
 
   .scrolling-content { padding: 15px; padding-bottom: 40px; display: flex; flex-direction: column; gap: 15px; }
 
@@ -7451,7 +7598,87 @@
     font-weight: bold;
     cursor: pointer;
   }
-  .upload-btn.has-logo { background: linear-gradient(135deg, #0f0f12 0%, rgba(107, 0, 255, 0.34) 100%); border-color: var(--accent-color); }
+
+  .center-logo-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid rgba(0, 224, 255, 0.14);
+    border-radius: 12px;
+    background:
+      linear-gradient(145deg, rgba(10, 12, 18, 0.88), rgba(28, 25, 39, 0.72)) padding-box,
+      linear-gradient(135deg, rgba(107, 0, 255, 0.26), rgba(0, 224, 255, 0.18)) border-box;
+  }
+
+  .center-logo-preview {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .center-logo-preview img {
+    width: 58px;
+    height: 58px;
+    flex: 0 0 auto;
+    object-fit: contain;
+    border-radius: 10px;
+    background: #070a0f;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .center-logo-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .center-logo-meta strong {
+    color: #f5fbff;
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .center-logo-meta span {
+    color: #7f93a8;
+    font-size: 0.75rem;
+  }
+
+  .center-logo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .center-logo-sliders {
+    display: grid;
+    gap: 10px;
+  }
+
+  .center-logo-sliders label {
+    color: #9aa7b7;
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .logo-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .logo-slider-row input {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+  }
 
   .action-area { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
   
@@ -7646,6 +7873,101 @@
   .recent-save-actions {
     display: flex;
     gap: 8px;
+  }
+  .brand-kit-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 112px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 2px;
+  }
+  .brand-kit-tabs button {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #cbd6e2;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .brand-kit-tabs button.active {
+    color: #e8fbff;
+    border-color: rgba(0, 224, 255, 0.32);
+    background: rgba(0, 224, 255, 0.10);
+  }
+  .brand-kit-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+    max-height: min(48vh, 520px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    margin-top: 10px;
+    padding-right: 2px;
+  }
+  .brand-kit-card {
+    min-width: 0;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(13, 17, 23, 0.82);
+  }
+  .brand-kit-card.active {
+    border-color: rgba(0, 224, 255, 0.34);
+    box-shadow: inset 3px 0 0 rgba(0, 224, 255, 0.34);
+  }
+  .brand-kit-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .brand-kit-card-head strong {
+    display: block;
+    color: #f2f7ff;
+    font-size: 0.86rem;
+  }
+  .brand-kit-card-head span {
+    color: #607489;
+    font-size: 0.68rem;
+  }
+  .risk-badge {
+    flex-shrink: 0;
+    border-radius: 999px;
+    padding: 2px 6px;
+    font-size: 0.58rem;
+    font-weight: 900;
+    text-transform: uppercase;
+    color: #dffaff;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .risk-badge.low { background: rgba(22, 138, 100, 0.22); }
+  .risk-badge.medium { background: rgba(184, 137, 47, 0.22); }
+  .risk-badge.high { background: rgba(168, 60, 60, 0.22); }
+  .brand-kit-card p {
+    margin: 7px 0;
+    color: #7890a8;
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+  .brand-kit-swatches {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .brand-kit-swatches span {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .brand-kit-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
   }
   .mini-action {
     border: 0;
