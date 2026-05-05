@@ -12,8 +12,8 @@
 
   <ItemGroup>
     <PackageReference Include="NAPS2.Sdk" Version="1.2.1" />
+    <PackageReference Include="NAPS2.Images.Gdi" Version="1.2.1" />
     <PackageReference Include="NAPS2.Sdk.Worker.Win32" Version="1.2.1" />
-    <PackageReference Include="System.Text.Json" Version="8.0.0" />
   </ItemGroup>
 
 </Project>

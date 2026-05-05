@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using NAPS2.Scan;
 using NAPS2.Images;
 using NAPS2.Images.Gdi;
@@ -7,6 +8,9 @@ namespace ScannerHelper;
 
 class Program
 {
+    const string WiaPngFormat = "{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}";
+
+    [STAThread]
     static async Task Main(string[] args)
     {
         if (args.Length == 0)
@@ -48,25 +52,46 @@ class Program
 
     static async Task ListDevices()
     {
-        using var scanningContext = new ScanningContext(new GdiImageContext());
-        // For TWAIN support on Windows
-        scanningContext.SetUpWin32Worker();
-        
-        var controller = new ScanController(scanningContext);
-        var devices = await controller.GetDeviceList();
+        var wiaDevices = ListWiaDevices();
+        var naps2Devices = await ListNaps2Devices();
+        if (wiaDevices.Count > 0)
+        {
+            naps2Devices = naps2Devices
+                .Where(device => !device.Driver.Equals("wia", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        var devices = MergeDevices(wiaDevices, naps2Devices);
 
         var result = new
         {
             ok = true,
-            devices = devices.Select(d => new
-            {
-                id = d.Id,
-                name = d.Name,
-                driver = d.Driver.ToString().ToLower()
-            }).ToList()
+            devices
         };
 
         Console.WriteLine(JsonSerializer.Serialize(result));
+    }
+
+    static async Task<List<ScannerDeviceInfo>> ListNaps2Devices()
+    {
+        try
+        {
+            using var scanningContext = new ScanningContext(new GdiImageContext());
+            // For TWAIN support on Windows
+            scanningContext.SetUpWin32Worker();
+
+            var controller = new ScanController(scanningContext);
+            var devices = await controller.GetDeviceList();
+
+            return devices.Select(d => new ScannerDeviceInfo(
+                Id: d.ID,
+                Name: d.Name,
+                Driver: d.Driver.ToString().ToLower()
+            )).ToList();
+        }
+        catch
+        {
+            return [];
+        }
     }
 
     static async Task Scan(string[] args)
@@ -97,12 +122,19 @@ class Program
             return;
         }
 
+        var normalizedDriver = driverStr?.Trim().ToLowerInvariant();
+        if (normalizedDriver == "wia" || deviceId.StartsWith("wia:", StringComparison.OrdinalIgnoreCase))
+        {
+            ScanWithWia(deviceId, outputPath, sourceStr, resolution, colorModeStr);
+            return;
+        }
+
         using var scanningContext = new ScanningContext(new GdiImageContext());
         scanningContext.SetUpWin32Worker();
         var controller = new ScanController(scanningContext);
         var devices = await controller.GetDeviceList();
 
-        var device = devices.FirstOrDefault(d => d.Id == deviceId);
+        var device = devices.FirstOrDefault(d => d.ID == deviceId);
         if (device == null)
         {
             PrintError("Device not found", $"Could not find scanner with ID: {deviceId}");
@@ -116,9 +148,9 @@ class Program
             PaperSource = sourceStr.ToLower() == "feeder" ? PaperSource.Feeder : PaperSource.Flatbed,
             BitDepth = colorModeStr.ToLower() switch
             {
-                "grayscale" => BitDepth.Grayscale8,
-                "blackandwhite" => BitDepth.BlackAndWhite1,
-                _ => BitDepth.Color24
+                "grayscale" => BitDepth.Grayscale,
+                "blackandwhite" => BitDepth.BlackAndWhite,
+                _ => BitDepth.Color
             }
         };
 
@@ -147,8 +179,167 @@ class Program
         }
     }
 
+    static List<ScannerDeviceInfo> ListWiaDevices()
+    {
+        var devices = new List<ScannerDeviceInfo>();
+
+        try
+        {
+            var managerType = Type.GetTypeFromProgID("WIA.DeviceManager");
+            if (managerType == null) return devices;
+
+            dynamic manager = Activator.CreateInstance(managerType)!;
+            foreach (dynamic deviceInfo in manager.DeviceInfos)
+            {
+                if ((int)deviceInfo.Type != 1) continue; // ScannerDeviceType
+
+                var deviceId = (string)deviceInfo.DeviceID;
+                var name = GetWiaProperty(deviceInfo.Properties, "Name")
+                    ?? GetWiaProperty(deviceInfo.Properties, "Description")
+                    ?? deviceId;
+                var manufacturer = GetWiaProperty(deviceInfo.Properties, "Manufacturer");
+                var label = string.IsNullOrWhiteSpace(manufacturer)
+                    ? name
+                    : $"{name} - {manufacturer}";
+
+                devices.Add(new ScannerDeviceInfo(
+                    Id: $"wia:{deviceId}",
+                    Name: label,
+                    Driver: "wia"
+                ));
+            }
+        }
+        catch
+        {
+            // WIA is optional; TWAIN/NAPS2 remains available if COM probing fails.
+        }
+
+        return devices;
+    }
+
+    static string? GetWiaProperty(dynamic properties, string name)
+    {
+        foreach (dynamic property in properties)
+        {
+            if (string.Equals((string)property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return Convert.ToString(property.Value);
+            }
+        }
+
+        return null;
+    }
+
+    static List<ScannerDeviceInfo> MergeDevices(
+        List<ScannerDeviceInfo> primary,
+        List<ScannerDeviceInfo> fallback
+    )
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var merged = new List<ScannerDeviceInfo>();
+
+        foreach (var device in primary.Concat(fallback))
+        {
+            var key = $"{device.Driver}:{device.Name}";
+            if (seen.Add(key))
+            {
+                merged.Add(device);
+            }
+        }
+
+        return merged;
+    }
+
+    static void ScanWithWia(
+        string deviceId,
+        string outputPath,
+        string source,
+        int resolution,
+        string colorMode
+    )
+    {
+        try
+        {
+            var rawDeviceId = deviceId.StartsWith("wia:", StringComparison.OrdinalIgnoreCase)
+                ? deviceId[4..]
+                : deviceId;
+            var managerType = Type.GetTypeFromProgID("WIA.DeviceManager")
+                ?? throw new InvalidOperationException("Windows WIA is not available.");
+
+            dynamic manager = Activator.CreateInstance(managerType)!;
+            dynamic? matchedDeviceInfo = null;
+            foreach (dynamic deviceInfo in manager.DeviceInfos)
+            {
+                if ((int)deviceInfo.Type == 1 && (string)deviceInfo.DeviceID == rawDeviceId)
+                {
+                    matchedDeviceInfo = deviceInfo;
+                    break;
+                }
+            }
+
+            if (matchedDeviceInfo == null)
+            {
+                PrintError("Device not found", $"Could not find WIA scanner with ID: {rawDeviceId}");
+                return;
+            }
+
+            dynamic device = matchedDeviceInfo.Connect();
+            dynamic item = device.Items[1];
+            ConfigureWiaItem(item, source, resolution, colorMode);
+
+            if (File.Exists(outputPath))
+            {
+                File.Delete(outputPath);
+            }
+
+            dynamic image = item.Transfer(WiaPngFormat);
+            image.SaveFile(outputPath);
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, imagePath = outputPath }));
+        }
+        catch (Exception ex)
+        {
+            PrintError("WIA scan error", ex.Message);
+        }
+    }
+
+    static void ConfigureWiaItem(dynamic item, string source, int resolution, string colorMode)
+    {
+        SetWiaProperty(item.Properties, "6147", resolution); // Horizontal Resolution
+        SetWiaProperty(item.Properties, "6148", resolution); // Vertical Resolution
+        SetWiaProperty(item.Properties, "6146", colorMode.ToLowerInvariant() switch
+        {
+            "grayscale" => 2,
+            "blackandwhite" => 4,
+            _ => 1
+        });
+
+        if (source.Equals("Feeder", StringComparison.OrdinalIgnoreCase))
+        {
+            SetWiaProperty(item.Properties, "3088", 1); // Document Handling Select: feeder
+        }
+    }
+
+    static void SetWiaProperty(dynamic properties, string propertyId, object value)
+    {
+        try
+        {
+            dynamic property = properties[propertyId];
+            property.Value = value;
+        }
+        catch
+        {
+            // Some scanner drivers expose only a subset of WIA properties.
+        }
+    }
+
     static void PrintError(string error, string details)
     {
         Console.WriteLine(JsonSerializer.Serialize(new { ok = false, error, details }));
     }
 }
+
+record ScannerDeviceInfo(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("driver")] string Driver
+);

@@ -1,0 +1,20 @@
+export const templateCategories = [
+  'Luxury',
+  'Mystic',
+  'Nature',
+  'Cyberpunk',
+  'Cosmic',
+  'Fire / Phoenix',
+  'Gothic',
+  'Minimal',
+  'Corporate',
+  'Print-safe',
+  'High-contrast',
+  'Neon',
+  'Oceanic',
+  'Botanical',
+  'Royal',
+  'Tech/HUD',
+  'Wedding/Event',
+  'Retail/Product'
+];

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount, onDestroy, createEventDispatcher, tick } from 'svelte';
+  import { save } from '@tauri-apps/plugin-dialog';
   import { fade, scale } from 'svelte/transition';
   import { BrowserMultiFormatReader } from '@zxing/library';
+  import { scannerColorModes, scannerResolutions, scannerSources } from '$lib/data/scannerProviders';
   import { zxingDecoder } from './zxingDecoder';
   import { decodeImageFile } from './fileScanner';
-  import { listScannerDevices, scanFromDevice } from './scannerDeviceClient';
+  import { decodeScannedImageFile, listScannerDevices, loadScannedImageDataUrl, saveScannedImage, scanFromDevice } from './scannerDeviceClient';
   import type { ScanSource, ScanResult, ScannerDevice, ScanOptions } from './types';
 
   const dispatch = createEventDispatcher<{
@@ -32,14 +34,34 @@
     source: 'Flatbed',
     resolution: 200,
     colorMode: 'Color',
-    driver: 'twain'
+    driver: 'wia'
   };
   let scannerLoading: boolean = false;
   let scannerStatus: string = '';
   let scannerError: string = '';
+  let scannedImagePath: string = '';
+  let scannedImageUrl: string = '';
+  let scannedImageDimensions: string = '';
+  let decodeAttemptsTried: string[] = [];
+  let decodeSucceededAttempt: string = '';
+  let scanPreviewOpen: boolean = false;
   let scanResult: ScanResult | null = null;
   let scanError: string = '';
   let scanStatus: string = '';
+
+  async function setScannedImage(path: string) {
+    scannedImagePath = path;
+    scannedImageUrl = await loadScannedImageDataUrl(path);
+    scannedImageDimensions = '';
+    decodeAttemptsTried = [];
+    decodeSucceededAttempt = '';
+    try {
+      const image = await loadImageElement(scannedImageUrl);
+      scannedImageDimensions = `${image.naturalWidth || image.width} x ${image.naturalHeight || image.height}px`;
+    } catch {
+      // Decode will surface the load error if the user asks to process the page.
+    }
+  }
 
   onMount(async () => {
     if (activeTab === 'camera') {
@@ -62,6 +84,12 @@
     scanResult = null;
     scanError = '';
     scanStatus = '';
+    scannedImagePath = '';
+    scannedImageUrl = '';
+    scannedImageDimensions = '';
+    decodeAttemptsTried = [];
+    decodeSucceededAttempt = '';
+    scanPreviewOpen = false;
     
     // Init new tab
     if (activeTab === 'camera') {
@@ -161,9 +189,10 @@
     try {
       scannerDevices = await listScannerDevices();
       if (scannerDevices.length > 0) {
+        const preferredDevice = scannerDevices.find(d => d.driver === 'wia') ?? scannerDevices[0];
         if (!selectedDeviceId || !scannerDevices.find(d => d.id === selectedDeviceId)) {
-          selectedDeviceId = scannerDevices[0].id;
-          scannerOptions.driver = scannerDevices[0].driver || 'twain';
+          selectedDeviceId = preferredDevice.id;
+          scannerOptions.driver = preferredDevice.driver || 'wia';
         }
       }
     } catch (e: any) {
@@ -176,28 +205,473 @@
   function handleDeviceChange() {
     const device = scannerDevices.find(d => d.id === selectedDeviceId);
     if (device) {
-      scannerOptions.driver = device.driver || 'twain';
+      scannerOptions.driver = device.driver || 'wia';
     }
   }
 
-  async function startDeviceScan() {
+  type DecodeRect = {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+
+  type DecodeMode = 'original' | 'grayscale' | 'threshold';
+
+  type DecodeAttempt = {
+    label: string;
+    rect?: DecodeRect;
+    mode: DecodeMode;
+    scale?: number;
+    rotation?: number;
+  };
+
+  type DecodeSuccess = {
+    text: string;
+    format: string;
+    attempt: string;
+  };
+
+  const SCANNER_DECODE_FAILURE_MESSAGE = `No QR or barcode was found after multiple decode attempts.
+
+Try 300 DPI.
+Use grayscale or color.
+Make sure QR is flat and not blurred.
+Make sure QR is not too small.
+Try Preview to inspect the scanned image.`;
+
+  function loadImageElement(url: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not load the scanned page for decoding.'));
+      image.src = url;
+    });
+  }
+
+  function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('Could not prepare the scanned page for decoding.'));
+        }
+      }, 'image/png');
+    });
+  }
+
+  function clampRect(rect: DecodeRect, maxWidth: number, maxHeight: number): DecodeRect {
+    const x = Math.max(0, Math.min(maxWidth - 1, Math.round(rect.x)));
+    const y = Math.max(0, Math.min(maxHeight - 1, Math.round(rect.y)));
+    const right = Math.max(x + 1, Math.min(maxWidth, Math.round(rect.x + rect.width)));
+    const bottom = Math.max(y + 1, Math.min(maxHeight, Math.round(rect.y + rect.height)));
+    return {
+      x,
+      y,
+      width: right - x,
+      height: bottom - y
+    };
+  }
+
+  function padRect(rect: DecodeRect, padding: number, maxWidth: number, maxHeight: number): DecodeRect {
+    return clampRect({
+      x: rect.x - padding,
+      y: rect.y - padding,
+      width: rect.width + padding * 2,
+      height: rect.height + padding * 2
+    }, maxWidth, maxHeight);
+  }
+
+  function imageToCanvas(image: HTMLImageElement) {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth || image.width;
+    canvas.height = image.naturalHeight || image.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Could not prepare the scanned page for decoding.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+
+  function findNonWhiteBounds(imageData: ImageData, threshold = 245): DecodeRect | null {
+    const { data, width, height } = imageData;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = (y * width + x) * 4;
+        const r = data[index];
+        const g = data[index + 1];
+        const b = data[index + 2];
+        const alpha = data[index + 3];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const saturation = max - min;
+        const isInk = alpha > 20 && (r < threshold || g < threshold || b < threshold || saturation > 18);
+
+        if (isInk) {
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
+        }
+      }
+    }
+
+    if (maxX < minX || maxY < minY) return null;
+
+    return {
+      x: minX,
+      y: minY,
+      width: maxX - minX + 1,
+      height: maxY - minY + 1
+    };
+  }
+
+  function findQrCandidateBounds(imageData: ImageData): DecodeRect | null {
+    const { data, width, height } = imageData;
+    const cellsX = 16;
+    const cellsY = 20;
+    const cellWidth = width / cellsX;
+    const cellHeight = height / cellsY;
+    const denseCells = new Set<string>();
+
+    for (let cy = 0; cy < cellsY; cy++) {
+      for (let cx = 0; cx < cellsX; cx++) {
+        const xStart = Math.floor(cx * cellWidth);
+        const xEnd = Math.min(width, Math.ceil((cx + 1) * cellWidth));
+        const yStart = Math.floor(cy * cellHeight);
+        const yEnd = Math.min(height, Math.ceil((cy + 1) * cellHeight));
+        let ink = 0;
+        let total = 0;
+
+        for (let y = yStart; y < yEnd; y += 2) {
+          for (let x = xStart; x < xEnd; x += 2) {
+            const index = (y * width + x) * 4;
+            const r = data[index];
+            const g = data[index + 1];
+            const b = data[index + 2];
+            const max = Math.max(r, g, b);
+            const min = Math.min(r, g, b);
+            const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+            if (luminance < 218 || max - min > 25) ink++;
+            total++;
+          }
+        }
+
+        const density = total ? ink / total : 0;
+        if (density > 0.08 && density < 0.72) {
+          denseCells.add(`${cx},${cy}`);
+        }
+      }
+    }
+
+    const visited = new Set<string>();
+    let best: { minX: number; minY: number; maxX: number; maxY: number; count: number } | null = null;
+
+    for (const key of denseCells) {
+      if (visited.has(key)) continue;
+      const [startX, startY] = key.split(',').map(Number);
+      const stack = [[startX, startY]];
+      const cluster = { minX: startX, minY: startY, maxX: startX, maxY: startY, count: 0 };
+      visited.add(key);
+
+      while (stack.length) {
+        const [cx, cy] = stack.pop()!;
+        cluster.count++;
+        cluster.minX = Math.min(cluster.minX, cx);
+        cluster.minY = Math.min(cluster.minY, cy);
+        cluster.maxX = Math.max(cluster.maxX, cx);
+        cluster.maxY = Math.max(cluster.maxY, cy);
+
+        for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) {
+          const neighbor = `${nx},${ny}`;
+          if (nx < 0 || ny < 0 || nx >= cellsX || ny >= cellsY || visited.has(neighbor) || !denseCells.has(neighbor)) continue;
+          visited.add(neighbor);
+          stack.push([nx, ny]);
+        }
+      }
+
+      const clusterWidth = cluster.maxX - cluster.minX + 1;
+      const clusterHeight = cluster.maxY - cluster.minY + 1;
+      const shapeOk = cluster.count >= 4 && clusterWidth >= 2 && clusterHeight >= 2 && clusterWidth / clusterHeight < 2.6 && clusterHeight / clusterWidth < 2.6;
+      if (shapeOk && (!best || cluster.count > best.count)) best = cluster;
+    }
+
+    if (!best) return null;
+    return padRect({
+      x: best.minX * cellWidth,
+      y: best.minY * cellHeight,
+      width: (best.maxX - best.minX + 1) * cellWidth,
+      height: (best.maxY - best.minY + 1) * cellHeight
+    }, Math.round(Math.min(width, height) * 0.08), width, height);
+  }
+
+  function buildAttemptCanvas(source: HTMLCanvasElement, attempt: DecodeAttempt) {
+    const rect = clampRect(attempt.rect ?? { x: 0, y: 0, width: source.width, height: source.height }, source.width, source.height);
+    const scale = attempt.scale ?? 1;
+    const rotation = attempt.rotation ?? 0;
+    const targetWidth = Math.max(1, Math.round(rect.width * scale));
+    const targetHeight = Math.max(1, Math.round(rect.height * scale));
+    const rotated = rotation % 180 !== 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = rotated ? targetHeight : targetWidth;
+    canvas.height = rotated ? targetWidth : targetHeight;
+
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Could not prepare the scanned page for decoding.');
+
+    context.save();
+    if (rotation === 90) {
+      context.translate(canvas.width, 0);
+      context.rotate(Math.PI / 2);
+    } else if (rotation === 180) {
+      context.translate(canvas.width, canvas.height);
+      context.rotate(Math.PI);
+    } else if (rotation === 270) {
+      context.translate(0, canvas.height);
+      context.rotate((3 * Math.PI) / 2);
+    }
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, targetWidth, targetHeight);
+    context.restore();
+
+    if (attempt.mode !== 'original') {
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = imageData.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const r = pixels[i];
+        const g = pixels[i + 1];
+        const b = pixels[i + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const saturation = max - min;
+        const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        if (attempt.mode === 'grayscale') {
+          pixels[i] = luminance;
+          pixels[i + 1] = luminance;
+          pixels[i + 2] = luminance;
+        } else {
+          const foreground = luminance < 210 || (saturation > 28 && luminance < 246);
+          const value = foreground ? 0 : 255;
+          pixels[i] = value;
+          pixels[i + 1] = value;
+          pixels[i + 2] = value;
+        }
+      }
+      context.putImageData(imageData, 0, 0);
+    }
+
+    return canvas;
+  }
+
+  async function decodeCanvas(canvas: HTMLCanvasElement, label: string) {
+    const blob = await canvasToBlob(canvas);
+    const file = new File([blob], `${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, { type: 'image/png' });
+    return await decodeImageFile(file);
+  }
+
+  function describeAttempt(attempt: DecodeAttempt) {
+    const rotation = attempt.rotation ? `, ${attempt.rotation} deg` : '';
+    const scale = attempt.scale && attempt.scale !== 1 ? `, ${attempt.scale}x` : '';
+    return `${attempt.label} (${attempt.mode}${rotation}${scale})`;
+  }
+
+  function buildScannerDecodeAttempts(sourceCanvas: HTMLCanvasElement): DecodeAttempt[] {
+    const full = { x: 0, y: 0, width: sourceCanvas.width, height: sourceCanvas.height };
+    const context = sourceCanvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Could not prepare the scanned page for decoding.');
+    const imageData = context.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+    const contentBounds = findNonWhiteBounds(imageData);
+    const contentRect = contentBounds
+      ? padRect(contentBounds, Math.round(Math.min(sourceCanvas.width, sourceCanvas.height) * 0.035), sourceCanvas.width, sourceCanvas.height)
+      : null;
+    const candidateRect = findQrCandidateBounds(imageData);
+    const upperMiddleRect = clampRect({
+      x: sourceCanvas.width * 0.2,
+      y: sourceCanvas.height * 0.1,
+      width: sourceCanvas.width * 0.6,
+      height: sourceCanvas.height * 0.45
+    }, sourceCanvas.width, sourceCanvas.height);
+    const attempts: DecodeAttempt[] = [
+      { label: 'Original', rect: full, mode: 'original' },
+      { label: 'Grayscale', rect: full, mode: 'grayscale' },
+      { label: 'Threshold', rect: full, mode: 'threshold' }
+    ];
+
+    if (contentRect) {
+      attempts.push(
+        { label: 'Content crop', rect: contentRect, mode: 'original' },
+        { label: 'Content crop grayscale', rect: contentRect, mode: 'grayscale' },
+        { label: 'Content crop threshold', rect: contentRect, mode: 'threshold' }
+      );
+    }
+
+    if (candidateRect) {
+      attempts.push(
+        { label: 'QR candidate region', rect: candidateRect, mode: 'original', scale: 2 },
+        { label: 'QR candidate threshold', rect: candidateRect, mode: 'threshold', scale: 2 }
+      );
+    }
+
+    attempts.push(
+      { label: 'Upper-middle crop', rect: upperMiddleRect, mode: 'original', scale: 1.5 },
+      { label: 'Upper-middle grayscale', rect: upperMiddleRect, mode: 'grayscale', scale: 1.5 },
+      { label: 'Upper-middle threshold', rect: upperMiddleRect, mode: 'threshold', scale: 1.5 },
+      { label: 'Scaled crop', rect: upperMiddleRect, mode: 'threshold', scale: 2.5 }
+    );
+
+    const rotationAttempts: DecodeAttempt[] = [];
+    for (const attempt of attempts) {
+      rotationAttempts.push(attempt);
+      if (attempt.rect !== full) {
+        rotationAttempts.push({ ...attempt, label: `${attempt.label} rotated`, rotation: 180 });
+      }
+    }
+
+    return rotationAttempts;
+  }
+
+  async function decodeScannedImage(url: string): Promise<DecodeSuccess> {
+    const image = await loadImageElement(url);
+    const sourceCanvas = imageToCanvas(image);
+    scannedImageDimensions = `${sourceCanvas.width} x ${sourceCanvas.height}px`;
+    decodeAttemptsTried = [];
+    decodeSucceededAttempt = '';
+    const attempts = buildScannerDecodeAttempts(sourceCanvas);
+    let lastError: unknown;
+
+    for (const attempt of attempts) {
+      const label = describeAttempt(attempt);
+      decodeAttemptsTried = [...decodeAttemptsTried, label];
+      scanStatus = `Decoding: ${label}`;
+      try {
+        const canvas = buildAttemptCanvas(sourceCanvas, attempt);
+        const decoded = await decodeCanvas(canvas, attempt.label);
+        decodeSucceededAttempt = label;
+        return { ...decoded, attempt: label };
+      } catch (e) {
+        lastError = e;
+      }
+    }
+
+    if (scannedImagePath) {
+      const label = 'Native scanner fallback';
+      decodeAttemptsTried = [...decodeAttemptsTried, label];
+      scanStatus = `Decoding: ${label}`;
+      try {
+        const decoded = await decodeScannedImageFile(scannedImagePath);
+        decodeSucceededAttempt = decoded.attempt || label;
+        if (!decodeAttemptsTried.includes(decodeSucceededAttempt)) {
+          decodeAttemptsTried = [...decodeAttemptsTried, decodeSucceededAttempt];
+        }
+        return { ...decoded, attempt: decodeSucceededAttempt };
+      } catch (e) {
+        lastError = e;
+      }
+    }
+
+    console.debug('Scanner decode failed after attempts:', decodeAttemptsTried, lastError);
+    throw new Error(SCANNER_DECODE_FAILURE_MESSAGE);
+  }
+
+  async function decodeScannedPage() {
+    if (!scannedImageUrl) return;
+    scannerLoading = true;
+    scanStatus = 'Decoding scanned page...';
+    scanError = '';
+
+    try {
+      const decoded = await decodeScannedImage(scannedImageUrl);
+      scanResult = {
+        text: decoded.text,
+        format: decoded.format,
+        source: 'scanner',
+        imagePath: scannedImagePath,
+        timestamp: Date.now()
+      };
+      scanStatus = `Decoded with ${decoded.attempt}.`;
+    } catch (e: any) {
+      scanError = e?.message || e?.toString() || 'Could not decode this scanned page.';
+      scanStatus = '';
+    } finally {
+      scannerLoading = false;
+    }
+  }
+
+  async function chooseScanSavePath() {
+    return await save({
+      defaultPath: `qr-studio-ultra-scan-${new Date().toISOString().slice(0, 10)}.png`,
+      filters: [{ name: 'PNG image', extensions: ['png'] }]
+    });
+  }
+
+  async function saveCurrentScan() {
+    if (!scannedImagePath) return;
+    const outputPath = await chooseScanSavePath();
+    if (!outputPath) return;
+
+    scannerLoading = true;
+    scanStatus = 'Saving scanned image...';
+    scanError = '';
+
+    try {
+      const message = await saveScannedImage(scannedImagePath, outputPath);
+      await setScannedImage(outputPath);
+      scanStatus = message;
+    } catch (e: any) {
+      scanError = e?.toString() || 'Could not save scanned image.';
+      scanStatus = '';
+    } finally {
+      scannerLoading = false;
+    }
+  }
+
+  async function startDeviceScan(decodeAfter = false, saveFirst = false) {
     if (!selectedDeviceId) return;
     scannerLoading = true;
     scanStatus = 'Connecting to scanner...';
     scanError = '';
     scanResult = null;
+    scannedImagePath = '';
+    scannedImageUrl = '';
+    scannedImageDimensions = '';
+    decodeAttemptsTried = [];
+    decodeSucceededAttempt = '';
+    scanPreviewOpen = false;
     
     try {
-      const result = await scanFromDevice({
+      let outputPath: string | undefined;
+      if (saveFirst) {
+        const selectedPath = await chooseScanSavePath();
+        if (!selectedPath) {
+          scannerLoading = false;
+          scanStatus = '';
+          return;
+        }
+        outputPath = selectedPath;
+      }
+
+      const imagePath = await scanFromDevice({
         ...scannerOptions,
         deviceId: selectedDeviceId
-      });
-      handleScanSuccess(result, 'SCANNER', 'scanner');
+      }, outputPath);
+      await setScannedImage(imagePath);
+      scanError = '';
+      scanStatus = saveFirst ? 'Scanned image saved.' : 'Page scanned.';
+      if (decodeAfter) {
+        await decodeScannedPage();
+      }
     } catch (e: any) {
       scanError = e.toString();
     } finally {
       scannerLoading = false;
-      scanStatus = '';
+      if (scanStatus === 'Connecting to scanner...') scanStatus = '';
     }
   }
 
@@ -230,6 +704,12 @@
     scanError = '';
     scanStatus = '';
     selectedFile = null;
+    scannedImagePath = '';
+    scannedImageUrl = '';
+    scannedImageDimensions = '';
+    decodeAttemptsTried = [];
+    decodeSucceededAttempt = '';
+    scanPreviewOpen = false;
     if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
     filePreviewUrl = null;
     
@@ -279,6 +759,24 @@
           {/if}
 
           <textarea readonly class="result-textarea">{res.text}</textarea>
+
+          {#if scannedImageUrl}
+            <div class="scanned-page-panel compact">
+              <div class="result-meta-top">
+                <span class="source-tag">SCANNED PAGE</span>
+                <span class="format-tag">{scannerOptions.resolution} DPI</span>
+                {#if scannedImageDimensions}
+                  <span class="format-tag">{scannedImageDimensions}</span>
+                {/if}
+                {#if decodeSucceededAttempt}
+                  <span class="format-tag">Decoded: {decodeSucceededAttempt}</span>
+                {/if}
+              </div>
+              <button class="preview-thumb-btn" on:click={() => scanPreviewOpen = true} type="button">
+                <img src={scannedImageUrl} alt="Scanned page preview" class="scanned-page-preview compact" />
+              </button>
+            </div>
+          {/if}
           
           {#if scanStatus}
             <div class="status-toast">{scanStatus}</div>
@@ -368,13 +866,13 @@
               {#if scannerDevices.length === 0 && !scannerLoading}
                 <div class="diagnostic-box">
                   <h4>No scanner device was found by QR Studio Ultra</h4>
-                  <p>Epson Scan 2 can see your scanner, so the scanner driver works. QR Studio Ultra needs TWAIN/WIA scanner backend support enabled.</p>
+                  <p>Windows can see your scanner through WIA, so QR Studio Ultra will try the Windows-native scanner path first and TWAIN after that.</p>
                   <strong>Try:</strong>
                   <ul>
                     <li>Click <strong>Refresh Devices</strong>.</li>
                     <li>Make sure <strong>Epson Scan 2</strong> is closed.</li>
                     <li>Make sure the scanner is not busy.</li>
-                    <li>Try USB connection for testing.</li>
+                    <li>Restart the <strong>Windows Image Acquisition</strong> service if Windows scanner access fails.</li>
                     <li>Install full Epson scanner driver if only print driver is installed.</li>
                   </ul>
                 </div>
@@ -384,32 +882,79 @@
                 <div class="config-row">
                   <label>Source</label>
                   <select bind:value={scannerOptions.source} disabled={scannerLoading || scannerDevices.length === 0}>
-                    <option value="Flatbed">Flatbed</option>
-                    <option value="Feeder">Feeder</option>
+                    {#each scannerSources as source}
+                      <option value={source.id}>{source.label}</option>
+                    {/each}
                   </select>
                 </div>
                 <div class="config-row">
                   <label>Resolution</label>
                   <select bind:value={scannerOptions.resolution} disabled={scannerLoading || scannerDevices.length === 0}>
-                    <option value={150}>150 DPI</option>
-                    <option value={200}>200 DPI</option>
-                    <option value={300}>300 DPI</option>
-                    <option value={600}>600 DPI</option>
+                    {#each scannerResolutions as resolution}
+                      <option value={resolution}>{resolution} DPI</option>
+                    {/each}
                   </select>
                 </div>
                 <div class="config-row">
                   <label>Color Mode</label>
                   <select bind:value={scannerOptions.colorMode} disabled={scannerLoading || scannerDevices.length === 0}>
-                    <option value="Color">Color</option>
-                    <option value="Grayscale">Grayscale</option>
-                    <option value="BlackAndWhite">B&W</option>
+                    {#each scannerColorModes as mode}
+                      <option value={mode.id}>{mode.label}</option>
+                    {/each}
                   </select>
                 </div>
               </div>
 
-              <button class="scan-btn primary" on:click={startDeviceScan} disabled={!selectedDeviceId || scannerLoading}>
-                {scannerLoading ? 'Scanning...' : 'Scan Page'}
-              </button>
+              {#if scannedImageUrl}
+                <div class="scanned-page-panel">
+                  <div class="result-meta-top">
+                    <span class="source-tag">SCANNED PAGE</span>
+                    <span class="format-tag">{scannerOptions.resolution} DPI</span>
+                    {#if scannedImageDimensions}
+                      <span class="format-tag">{scannedImageDimensions}</span>
+                    {/if}
+                    {#if decodeSucceededAttempt}
+                      <span class="format-tag">Decoded: {decodeSucceededAttempt}</span>
+                    {/if}
+                  </div>
+                  <button class="preview-thumb-btn" on:click={() => scanPreviewOpen = true} type="button">
+                    <img src={scannedImageUrl} alt="Scanned page preview" class="scanned-page-preview" />
+                  </button>
+                  {#if decodeAttemptsTried.length}
+                    <div class="decode-diagnostics">
+                      <strong>Decode attempts</strong>
+                      <span>{decodeAttemptsTried.length} tried{decodeSucceededAttempt ? `, succeeded with ${decodeSucceededAttempt}` : ''}</span>
+                      <details>
+                        <summary>View attempts</summary>
+                        <ol>
+                          {#each decodeAttemptsTried as attempt}
+                            <li class:success={attempt === decodeSucceededAttempt}>{attempt}</li>
+                          {/each}
+                        </ol>
+                      </details>
+                    </div>
+                  {/if}
+                  <div class="scanner-action-grid">
+                    <button class="action-btn primary" on:click={decodeScannedPage} disabled={scannerLoading}>Decode Page</button>
+                    <button class="action-btn" on:click={() => scanPreviewOpen = true} disabled={scannerLoading}>Preview</button>
+                    <button class="action-btn" on:click={saveCurrentScan} disabled={scannerLoading}>Save As</button>
+                    <button class="action-btn secondary" on:click={() => startDeviceScan(false, false)} disabled={!selectedDeviceId || scannerLoading}>Scan Again</button>
+                    <button class="action-btn secondary" on:click={() => startDeviceScan(true, false)} disabled={!selectedDeviceId || scannerLoading}>Scan + Decode</button>
+                  </div>
+                </div>
+              {:else}
+                <div class="scanner-action-grid">
+                  <button class="scan-btn primary" on:click={() => startDeviceScan(false, false)} disabled={!selectedDeviceId || scannerLoading}>
+                    {scannerLoading ? 'Scanning...' : 'Scan Page'}
+                  </button>
+                  <button class="scan-btn" on:click={() => startDeviceScan(true, false)} disabled={!selectedDeviceId || scannerLoading}>
+                    Scan + Decode
+                  </button>
+                  <button class="scan-btn" on:click={() => startDeviceScan(false, true)} disabled={!selectedDeviceId || scannerLoading}>
+                    Scan to File
+                  </button>
+                </div>
+              {/if}
 
               {#if scanStatus}
                 <div class="scanner-status-msg">{scanStatus}</div>
@@ -427,6 +972,28 @@
       <button class="cancel-btn" on:click={() => dispatch('close')}>Cancel</button>
     </div>
   </div>
+
+  {#if scanPreviewOpen && scannedImageUrl}
+    <div class="scan-preview-backdrop" on:click|self={() => scanPreviewOpen = false} transition:fade={{ duration: 120 }}>
+      <div class="scan-preview-dialog" role="dialog" aria-modal="true" aria-label="Scanned page preview">
+        <div class="preview-header">
+          <div>
+            <h3>Scanned Page</h3>
+            <p>{scannerOptions.resolution} DPI - {scannerOptions.colorMode}{scannedImageDimensions ? ` - ${scannedImageDimensions}` : ''}</p>
+          </div>
+          <button class="close-icon-btn" on:click={() => scanPreviewOpen = false} type="button">&times;</button>
+        </div>
+        <div class="preview-stage">
+          <img src={scannedImageUrl} alt="Full scanned page preview" />
+        </div>
+        <div class="preview-actions">
+          <button class="action-btn primary" on:click={decodeScannedPage} disabled={scannerLoading}>Decode Page</button>
+          <button class="action-btn" on:click={saveCurrentScan} disabled={scannerLoading}>Save As</button>
+          <button class="action-btn secondary" on:click={() => scanPreviewOpen = false} type="button">Close Preview</button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -668,8 +1235,167 @@
     font-weight: 700;
     border-radius: 6px;
     cursor: pointer;
-    border: none;
+    border: 1px solid #2d3748;
+    background: #2d3748;
+    color: white;
+  }
+
+  .scan-btn.primary {
+    background: #3182ce;
+    border-color: #3182ce;
+  }
+
+  .scanner-action-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
     margin-top: 10px;
+  }
+
+  .scanned-page-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border: 1px solid #2d3748;
+    border-radius: 8px;
+    padding: 12px;
+    background: #111827;
+  }
+
+  .scanned-page-panel.compact {
+    padding: 10px;
+  }
+
+  .preview-thumb-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    cursor: zoom-in;
+  }
+
+  .scanned-page-preview {
+    width: 100%;
+    max-height: 260px;
+    object-fit: contain;
+    background: #0d1117;
+    border: 1px solid #2d3748;
+    border-radius: 6px;
+  }
+
+  .scanned-page-preview.compact {
+    max-height: 170px;
+  }
+
+  .decode-diagnostics {
+    display: grid;
+    gap: 4px;
+    padding: 10px;
+    border: 1px solid #2d3748;
+    border-radius: 6px;
+    background: #0d1117;
+    color: #cbd5e0;
+    font-size: 0.78rem;
+  }
+
+  .decode-diagnostics strong {
+    color: #f7fbff;
+    font-size: 0.82rem;
+  }
+
+  .decode-diagnostics details {
+    margin-top: 3px;
+  }
+
+  .decode-diagnostics summary {
+    cursor: pointer;
+    color: #93c5fd;
+    font-weight: 700;
+  }
+
+  .decode-diagnostics ol {
+    margin: 8px 0 0;
+    padding-left: 18px;
+  }
+
+  .decode-diagnostics li {
+    margin: 2px 0;
+  }
+
+  .decode-diagnostics li.success {
+    color: #86efac;
+    font-weight: 800;
+  }
+
+  .scan-preview-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10001;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(0, 0, 0, 0.82);
+  }
+
+  .scan-preview-dialog {
+    width: min(920px, 96vw);
+    max-height: 94vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid #303a4b;
+    border-radius: 10px;
+    background: #111827;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.58);
+  }
+
+  .preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #2d3748;
+  }
+
+  .preview-header h3 {
+    margin: 0;
+    font-size: 1rem;
+    color: #f7fbff;
+  }
+
+  .preview-header p {
+    margin: 3px 0 0;
+    color: #94a3b8;
+    font-size: 0.82rem;
+  }
+
+  .preview-stage {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    background: #0d1117;
+    padding: 12px;
+  }
+
+  .preview-stage img {
+    display: block;
+    max-width: 100%;
+    max-height: 72vh;
+    margin: 0 auto;
+    object-fit: contain;
+    background: white;
+  }
+
+  .preview-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    padding: 14px 16px;
+    border-top: 1px solid #2d3748;
   }
 
   .scanner-status-msg {

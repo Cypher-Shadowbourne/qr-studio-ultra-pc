@@ -1,43 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
+import { implementedAiProviders } from './data/aiProviders';
 import type { AiProvider, AiProviderKeys } from './settingsStore.svelte';
 
-export const aiProviders: { id: AiProvider; label: string; model: string; keyUrl: string; placeholder: string }[] = [
-  {
-    id: 'groq',
-    label: 'Groq',
-    model: 'llama-3.3-70b-versatile',
-    keyUrl: 'https://console.groq.com/keys',
-    placeholder: 'gsk_...'
-  },
-  {
-    id: 'gemini',
-    label: 'Google Gemini',
-    model: 'gemini-2.5-flash',
-    keyUrl: 'https://aistudio.google.com/app/apikey',
-    placeholder: 'AIza...'
-  },
-  {
-    id: 'deepseek',
-    label: 'DeepSeek',
-    model: 'deepseek-chat',
-    keyUrl: 'https://platform.deepseek.com/api_keys',
-    placeholder: 'sk-...'
-  },
-  {
-    id: 'openrouter',
-    label: 'OpenRouter',
-    model: 'openrouter/auto',
-    keyUrl: 'https://openrouter.ai/settings/keys',
-    placeholder: 'sk-or-v1-...'
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    model: 'gpt-4o',
-    keyUrl: 'https://platform.openai.com/api-keys',
-    placeholder: 'sk-proj-...'
-  }
-];
+export const aiProviders: { id: AiProvider; label: string; model: string; keyUrl: string; placeholder: string }[] =
+  implementedAiProviders.map((provider) => ({
+    id: provider.id as AiProvider,
+    label: provider.label,
+    model: provider.defaultModel,
+    keyUrl: provider.keyUrl,
+    placeholder: provider.placeholder
+  }));
 
 export type AiMagicDesign = {
   gradient_start: string;

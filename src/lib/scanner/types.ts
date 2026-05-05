@@ -19,6 +19,6 @@ export type ScanOptions = {
   deviceId: string;
   driver?: string;
   source: 'Flatbed' | 'Feeder';
-  resolution: 150 | 200 | 300 | 600;
+  resolution: number;
   colorMode: 'Color' | 'Grayscale' | 'BlackAndWhite';
 };

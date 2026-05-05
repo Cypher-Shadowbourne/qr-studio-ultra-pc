@@ -4,7 +4,7 @@ use base64::{engine::general_purpose, Engine as _};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce as ChaChaNonce};
 use fast_qr::qr::QRBuilder;
-use image::{ImageFormat, Rgba, RgbaImage};
+use image::{imageops, GrayImage, ImageFormat, Luma, Rgba, RgbaImage};
 use qr_code_styling::types::DotType;
 use qr_code_styling::{
     Color, CornerDotType, CornerSquareType, CornersDotOptions, CornersSquareOptions, DotsOptions,
@@ -413,17 +413,57 @@ fn gradient_color_at(
 
     let (start, end, local_factor) = if let Some(c4) = c4 {
         if factor <= s2 {
-            (c1, c2, if s2 > s1 { (factor - s1) / (s2 - s1) } else { 1.0 })
+            (
+                c1,
+                c2,
+                if s2 > s1 {
+                    (factor - s1) / (s2 - s1)
+                } else {
+                    1.0
+                },
+            )
         } else if factor <= s3 {
-            (c2, c3, if s3 > s2 { (factor - s2) / (s3 - s2) } else { 1.0 })
+            (
+                c2,
+                c3,
+                if s3 > s2 {
+                    (factor - s2) / (s3 - s2)
+                } else {
+                    1.0
+                },
+            )
         } else {
-            (c3, c4, if s4 > s3 { (factor - s3) / (s4 - s3) } else { 1.0 })
+            (
+                c3,
+                c4,
+                if s4 > s3 {
+                    (factor - s3) / (s4 - s3)
+                } else {
+                    1.0
+                },
+            )
         }
     } else {
         if factor <= s2 {
-            (c1, c2, if s2 > s1 { (factor - s1) / (s2 - s1) } else { 1.0 })
+            (
+                c1,
+                c2,
+                if s2 > s1 {
+                    (factor - s1) / (s2 - s1)
+                } else {
+                    1.0
+                },
+            )
         } else {
-            (c2, c3, if s3 > s2 { (factor - s2) / (s3 - s2) } else { 1.0 })
+            (
+                c2,
+                c3,
+                if s3 > s2 {
+                    (factor - s2) / (s3 - s2)
+                } else {
+                    1.0
+                },
+            )
         }
     };
 
@@ -470,8 +510,8 @@ use std::io::Write;
 fn save_batch_as_zip(items: Vec<serde_json::Value>, path: String) -> Result<String, String> {
     let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipWriter::new(file);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
     for (i, item) in items.iter().enumerate() {
         let label = item["label"].as_str().unwrap_or("item");
@@ -482,12 +522,17 @@ fn save_batch_as_zip(items: Vec<serde_json::Value>, path: String) -> Result<Stri
             .map_err(|e| e.to_string())?;
 
         let filename = format!("{}_{}_{}.png", i + 1, label.replace(' ', "_"), i);
-        zip.start_file(filename, options).map_err(|e| e.to_string())?;
+        zip.start_file(filename, options)
+            .map_err(|e| e.to_string())?;
         zip.write_all(&decoded).map_err(|e| e.to_string())?;
     }
 
     zip.finish().map_err(|e| e.to_string())?;
-    Ok(format!("Successfully saved {} items to {}", items.len(), path))
+    Ok(format!(
+        "Successfully saved {} items to {}",
+        items.len(),
+        path
+    ))
 }
 
 #[tauri::command]
@@ -1141,32 +1186,34 @@ JSON Schema:
 
     for provider in provider_order {
         let Some(provider_key) = get_ai_provider_key(provider, &keys, api_key.as_deref()) else {
-            errors.push(format!("{}: no API key configured", provider_label(provider)));
+            errors.push(format!(
+                "{}: no API key configured",
+                provider_label(provider)
+            ));
             continue;
         };
 
-        match call_ai_provider(
-            &client,
-            provider,
-            &provider_key,
-            system_prompt,
-            &prompt,
-        )
-        .await
-        {
+        match call_ai_provider(&client, provider, &provider_key, system_prompt, &prompt).await {
             Ok(result) => return Ok(result),
             Err(error) => errors.push(format!("{}: {}", provider_label(provider), error)),
         }
     }
 
-    Err(format!("AI Magic failed for all configured providers. {}", errors.join(" | ")))
+    Err(format!(
+        "AI Magic failed for all configured providers. {}",
+        errors.join(" | ")
+    ))
 }
 
 fn build_ai_provider_order(preferred: &str) -> Vec<&'static str> {
     let providers = ["groq", "gemini", "deepseek", "openrouter", "openai"];
     let normalized = normalize_ai_provider(preferred);
     let mut ordered = vec![normalized];
-    ordered.extend(providers.into_iter().filter(|provider| *provider != normalized));
+    ordered.extend(
+        providers
+            .into_iter()
+            .filter(|provider| *provider != normalized),
+    );
     ordered
 }
 
@@ -1224,7 +1271,9 @@ fn get_ai_provider_key(
                 "openai" => "OPENAI_API_KEY",
                 _ => "GROQ_API_KEY",
             };
-            std::env::var(env_key).ok().filter(|key| !key.trim().is_empty())
+            std::env::var(env_key)
+                .ok()
+                .filter(|key| !key.trim().is_empty())
         })
 }
 
@@ -1245,12 +1294,24 @@ async fn call_ai_provider(
         let content_res = if provider == "gemini" {
             call_gemini(client, api_key, model, system_prompt, &current_user_prompt).await
         } else {
-            call_openai_compatible(client, provider, api_key, model, system_prompt, &current_user_prompt).await
+            call_openai_compatible(
+                client,
+                provider,
+                api_key,
+                model,
+                system_prompt,
+                &current_user_prompt,
+            )
+            .await
         };
 
         match content_res {
             Ok(content) => {
-                println!("[AI Magic] Provider: {}, Response length: {}", provider_label(provider), content.len());
+                println!(
+                    "[AI Magic] Provider: {}, Response length: {}",
+                    provider_label(provider),
+                    content.len()
+                );
                 match decode_ai_magic_content(&content) {
                     Ok(mut ai_res) => {
                         if ai_res.center_image_prompt.trim().is_empty() {
@@ -1260,10 +1321,19 @@ async fn call_ai_provider(
                         ai_res.model_used = Some(model.to_string());
                         return Ok(ai_res);
                     }
-                    Err(e) if e.contains("truncated") || e.contains("EOF") || e.contains("unexpected end") || e.contains("unterminated string") => {
+                    Err(e)
+                        if e.contains("truncated")
+                            || e.contains("EOF")
+                            || e.contains("unexpected end")
+                            || e.contains("unterminated string") =>
+                    {
                         if retry_count < 2 {
                             retry_count += 1;
-                            println!("[AI Magic] Incomplete JSON detected from {}. Retry {}/2...", provider_label(provider), retry_count);
+                            println!(
+                                "[AI Magic] Incomplete JSON detected from {}. Retry {}/2...",
+                                provider_label(provider),
+                                retry_count
+                            );
                             current_user_prompt = format!("{} IMPORTANT: Your previous response was truncated/incomplete. Return a smaller JSON object with shorter prompt strings. Return ONLY valid JSON.", user_prompt);
                             continue;
                         }
@@ -1318,21 +1388,28 @@ async fn call_openai_compatible(
         .map_err(|e| format!("Network error: {}", e))?;
 
     let status = response.status();
-    let body_text = response.text().await.map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_text = response
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read response body: {}", e))?;
 
     if !status.is_success() {
         return Err(format!("API error (Status {}): {}", status, body_text));
     }
 
     let json: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
-        format!("Failed to parse provider response as JSON. Error: {}. Raw: {}", e, body_text)
+        format!(
+            "Failed to parse provider response as JSON. Error: {}. Raw: {}",
+            e, body_text
+        )
     })?;
 
     if let Some(error) = json.get("error") {
         return Err(format!("AI API Error Object: {}", error));
     }
 
-    json["choices"][0]["message"]["content"].as_str()
+    json["choices"][0]["message"]["content"]
+        .as_str()
         .map(|content| content.to_string())
         .ok_or_else(|| format!("AI response missing content. Full JSON: {}", json))
 }
@@ -1372,40 +1449,53 @@ async fn call_gemini(
         .map_err(|e| format!("Network error: {}", e))?;
 
     let status = response.status();
-    let body_text = response.text().await.map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_text = response
+        .text()
+        .await
+        .map_err(|e| format!("Failed to read response body: {}", e))?;
 
     if !status.is_success() {
         return Err(format!("API error (Status {}): {}", status, body_text));
     }
 
     let json: serde_json::Value = serde_json::from_str(&body_text).map_err(|e| {
-        format!("Failed to parse Gemini response as JSON. Error: {}. Raw: {}", e, body_text)
+        format!(
+            "Failed to parse Gemini response as JSON. Error: {}. Raw: {}",
+            e, body_text
+        )
     })?;
 
-    json["candidates"][0]["content"]["parts"][0]["text"].as_str()
+    json["candidates"][0]["content"]["parts"][0]["text"]
+        .as_str()
         .map(|content| content.to_string())
         .ok_or_else(|| format!("Gemini response missing content. Full JSON: {}", json))
 }
 
 fn decode_ai_magic_content(content: &str) -> Result<AiMagicResponse, String> {
     let trimmed = content.trim();
-    
+
     // Try to strip any markdown code block if the AI ignored the "no markdown blocks" rule
     let mut cleaned_content = trimmed
-        .strip_prefix("```json").unwrap_or(trimmed)
-        .strip_prefix("```").unwrap_or(trimmed)
+        .strip_prefix("```json")
+        .unwrap_or(trimmed)
+        .strip_prefix("```")
+        .unwrap_or(trimmed)
         .trim();
-    
+
     if cleaned_content.ends_with("```") {
-        cleaned_content = cleaned_content.strip_suffix("```").unwrap_or(cleaned_content).trim();
+        cleaned_content = cleaned_content
+            .strip_suffix("```")
+            .unwrap_or(cleaned_content)
+            .trim();
     }
 
-    // Basic repair for obvious truncation: if it ends with a comma and we expect more, 
-    // or if it ends mid-key/string, we might not be able to fix it perfectly, 
+    // Basic repair for obvious truncation: if it ends with a comma and we expect more,
+    // or if it ends mid-key/string, we might not be able to fix it perfectly,
     // but we can detect it.
-    
-    let parse_res: Result<AiMagicResponse, serde_json::Error> = serde_json::from_str(cleaned_content);
-    
+
+    let parse_res: Result<AiMagicResponse, serde_json::Error> =
+        serde_json::from_str(cleaned_content);
+
     match parse_res {
         Ok(res) => {
             // Validate hex colors
@@ -1417,13 +1507,19 @@ fn decode_ai_magic_content(content: &str) -> Result<AiMagicResponse, String> {
                 validate_hex(fourth)?;
             }
             Ok(res)
-        },
+        }
         Err(e) => {
             let err_msg = e.to_string();
-            if err_msg.contains("EOF") || err_msg.contains("unexpected end") || err_msg.contains("unterminated string") {
+            if err_msg.contains("EOF")
+                || err_msg.contains("unexpected end")
+                || err_msg.contains("unterminated string")
+            {
                 Err(format!("truncated: {}", err_msg))
             } else {
-                Err(format!("Failed to decode design JSON: {}. Content was: {}", e, cleaned_content))
+                Err(format!(
+                    "Failed to decode design JSON: {}. Content was: {}",
+                    e, cleaned_content
+                ))
             }
         }
     }
@@ -1967,8 +2063,12 @@ fn build_frame_gradient_def(options: &QrOptions) -> Option<String> {
     };
 
     let s1 = options.stop1.unwrap_or(0.0);
-    let s2 = options.stop2.unwrap_or(if use_fourth { 33.0 } else { 50.0 });
-    let s3 = options.stop3.unwrap_or(if use_fourth { 66.0 } else { 100.0 });
+    let s2 = options
+        .stop2
+        .unwrap_or(if use_fourth { 33.0 } else { 50.0 });
+    let s3 = options
+        .stop3
+        .unwrap_or(if use_fourth { 66.0 } else { 100.0 });
     let s4 = options.stop4.unwrap_or(100.0);
 
     Some(build_linear_gradient_def(
@@ -2026,8 +2126,12 @@ fn build_center_overlay_gradient_def(options: &QrOptions) -> Option<String> {
                 .unwrap_or(options.color3.as_deref().unwrap_or(&options.color2)),
             use_fourth,
             options.stop1.unwrap_or(0.0),
-            options.stop2.unwrap_or(if use_fourth { 33.0 } else { 50.0 }),
-            options.stop3.unwrap_or(if use_fourth { 66.0 } else { 100.0 }),
+            options
+                .stop2
+                .unwrap_or(if use_fourth { 33.0 } else { 50.0 }),
+            options
+                .stop3
+                .unwrap_or(if use_fourth { 66.0 } else { 100.0 }),
             options.stop4.unwrap_or(100.0),
         )
     } else if gradient_mode == "match-outer" {
@@ -2068,8 +2172,12 @@ fn build_center_overlay_gradient_def(options: &QrOptions) -> Option<String> {
             c4,
             use_fourth,
             options.stop1.unwrap_or(0.0),
-            options.stop2.unwrap_or(if use_fourth { 33.0 } else { 50.0 }),
-            options.stop3.unwrap_or(if use_fourth { 66.0 } else { 100.0 }),
+            options
+                .stop2
+                .unwrap_or(if use_fourth { 33.0 } else { 50.0 }),
+            options
+                .stop3
+                .unwrap_or(if use_fourth { 66.0 } else { 100.0 }),
             options.stop4.unwrap_or(100.0),
         )
     } else {
@@ -2085,8 +2193,12 @@ fn build_center_overlay_gradient_def(options: &QrOptions) -> Option<String> {
             c4,
             use_fourth,
             options.stop1.unwrap_or(0.0),
-            options.stop2.unwrap_or(if use_fourth { 33.0 } else { 50.0 }),
-            options.stop3.unwrap_or(if use_fourth { 66.0 } else { 100.0 }),
+            options
+                .stop2
+                .unwrap_or(if use_fourth { 33.0 } else { 50.0 }),
+            options
+                .stop3
+                .unwrap_or(if use_fourth { 66.0 } else { 100.0 }),
             options.stop4.unwrap_or(100.0),
         )
     };
@@ -2697,7 +2809,12 @@ fn generate_ultra_qr(options: QrOptions) -> Result<String, String> {
         }
         let mut parsed = stops
             .iter()
-            .map(|stop| (stop.offset.clamp(0.0, 100.0) / 100.0, hex_to_rgba(&stop.color)))
+            .map(|stop| {
+                (
+                    stop.offset.clamp(0.0, 100.0) / 100.0,
+                    hex_to_rgba(&stop.color),
+                )
+            })
             .collect::<Vec<_>>();
         parsed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         Some(parsed)
@@ -3181,6 +3298,7 @@ mod tests {
             color2: "#222222".to_string(),
             color3: Some("#444444".to_string()),
             color4: None,
+            gradient_stops: None,
             bg_color: "#FFFFFF".to_string(),
             eye_out: "#111111".to_string(),
             eye_in: "#333333".to_string(),
@@ -3281,6 +3399,7 @@ async fn scan_from_device(
     app: tauri::AppHandle,
     device_id: String,
     options: ScanOptions,
+    output_path: Option<String>,
 ) -> Result<String, String> {
     use tauri_plugin_shell::ShellExt;
 
@@ -3288,10 +3407,10 @@ async fn scan_from_device(
         .path()
         .app_cache_dir()
         .map_err(|e| format!("Failed to get cache dir: {}", e))?;
+    std::fs::create_dir_all(&temp_dir)
+        .map_err(|e| format!("Failed to create scanner cache dir: {}", e))?;
     let temp_file = temp_dir.join("qr-studio-ultra-scan.png");
-    let temp_file_str = temp_file
-        .to_str()
-        .ok_or_else(|| "Invalid temp file path".to_string())?;
+    let scan_output = output_path.unwrap_or_else(|| temp_file.to_string_lossy().to_string());
 
     let driver = options.driver.unwrap_or_else(|| "twain".to_string());
     let source = options.source.unwrap_or_else(|| "Flatbed".to_string());
@@ -3315,7 +3434,7 @@ async fn scan_from_device(
             "--color",
             &color_mode,
             "--output",
-            temp_file_str,
+            &scan_output,
         ]);
 
     let output = sidecar_command
@@ -3342,6 +3461,224 @@ async fn scan_from_device(
         let details = result["details"].as_str().unwrap_or("");
         Err(format!("{}: {}", error, details))
     }
+}
+
+#[tauri::command]
+fn copy_scanned_image(image_path: String, output_path: String) -> Result<String, String> {
+    std::fs::copy(&image_path, &output_path)
+        .map_err(|e| format!("Could not save scanned image: {}", e))?;
+    Ok(format!("Saved scanned image to: {}", output_path))
+}
+
+#[tauri::command]
+fn read_scanned_image_data_url(image_path: String) -> Result<String, String> {
+    let bytes =
+        std::fs::read(&image_path).map_err(|e| format!("Could not read scanned image: {}", e))?;
+    let mime_type = match std::path::Path::new(&image_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("bmp") => "image/bmp",
+        Some("webp") => "image/webp",
+        _ => "image/png",
+    };
+    Ok(format!(
+        "data:{};base64,{}",
+        mime_type,
+        general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct ScannedImageDecodeResult {
+    text: String,
+    format: String,
+    attempt: String,
+}
+
+fn decode_qr_from_gray_image(image: GrayImage, attempt: &str) -> Option<ScannedImageDecodeResult> {
+    if let Ok(mut zedbar_image) =
+        zedbar::Image::from_gray(image.as_raw(), image.width(), image.height())
+    {
+        let config = zedbar::DecoderConfig::new()
+            .test_inverted(true)
+            .retry_undecoded_regions(true)
+            .scan_density(1, 1);
+        let mut scanner = zedbar::Scanner::with_config(config);
+        let result = scanner.scan(&mut zedbar_image);
+        for symbol in result.symbols() {
+            let text = symbol
+                .data_string()
+                .map(str::to_string)
+                .unwrap_or_else(|| String::from_utf8_lossy(symbol.data()).to_string());
+            if !text.trim().is_empty() {
+                return Some(ScannedImageDecodeResult {
+                    text,
+                    format: symbol.symbol_type().to_string(),
+                    attempt: attempt.to_string(),
+                });
+            }
+        }
+    }
+
+    let mut prepared = rqrr::PreparedImage::prepare(image);
+    for grid in prepared.detect_grids() {
+        if let Ok((_meta, text)) = grid.decode() {
+            if !text.trim().is_empty() {
+                return Some(ScannedImageDecodeResult {
+                    text,
+                    format: "QR_CODE".to_string(),
+                    attempt: attempt.to_string(),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn threshold_gray_image(image: &GrayImage, threshold: u8) -> GrayImage {
+    let mut out = image.clone();
+    for pixel in out.pixels_mut() {
+        let value = if pixel[0] < threshold { 0 } else { 255 };
+        *pixel = Luma([value]);
+    }
+    out
+}
+
+fn find_non_white_gray_bounds(image: &GrayImage, threshold: u8) -> Option<(u32, u32, u32, u32)> {
+    let (width, height) = image.dimensions();
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0;
+    let mut max_y = 0;
+    let mut found = false;
+
+    for y in 0..height {
+        for x in 0..width {
+            if image.get_pixel(x, y)[0] < threshold {
+                found = true;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+
+    if found {
+        Some((min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
+    } else {
+        None
+    }
+}
+
+fn crop_gray_with_padding(
+    image: &GrayImage,
+    rect: (u32, u32, u32, u32),
+    padding: u32,
+) -> GrayImage {
+    let (width, height) = image.dimensions();
+    let x = rect.0.saturating_sub(padding);
+    let y = rect.1.saturating_sub(padding);
+    let right = (rect.0 + rect.2 + padding).min(width);
+    let bottom = (rect.1 + rect.3 + padding).min(height);
+    imageops::crop_imm(
+        image,
+        x,
+        y,
+        right.saturating_sub(x).max(1),
+        bottom.saturating_sub(y).max(1),
+    )
+    .to_image()
+}
+
+fn upper_middle_gray_crop(image: &GrayImage) -> GrayImage {
+    let (width, height) = image.dimensions();
+    let x = ((width as f32) * 0.20).round() as u32;
+    let y = ((height as f32) * 0.10).round() as u32;
+    let crop_width = ((width as f32) * 0.60).round() as u32;
+    let crop_height = ((height as f32) * 0.45).round() as u32;
+    imageops::crop_imm(
+        image,
+        x.min(width.saturating_sub(1)),
+        y.min(height.saturating_sub(1)),
+        crop_width.min(width.saturating_sub(x)).max(1),
+        crop_height.min(height.saturating_sub(y)).max(1),
+    )
+    .to_image()
+}
+
+fn scaled_gray(image: &GrayImage, scale: u32) -> GrayImage {
+    imageops::resize(
+        image,
+        image.width().saturating_mul(scale).max(1),
+        image.height().saturating_mul(scale).max(1),
+        imageops::FilterType::Nearest,
+    )
+}
+
+#[tauri::command]
+fn decode_scanned_image_file(image_path: String) -> Result<ScannedImageDecodeResult, String> {
+    let bytes = std::fs::read(&image_path)
+        .map_err(|e| format!("Could not read scanned image for native decoding: {}", e))?;
+    let dynamic = image::load_from_memory(&bytes)
+        .map_err(|e| format!("Could not load scanned image for native decoding: {}", e))?;
+    let gray = dynamic.to_luma8();
+
+    let mut attempts: Vec<(String, GrayImage)> = vec![
+        ("Native original".to_string(), gray.clone()),
+        ("Native grayscale".to_string(), gray.clone()),
+        (
+            "Native threshold".to_string(),
+            threshold_gray_image(&gray, 210),
+        ),
+        (
+            "Native rotated original".to_string(),
+            imageops::rotate180(&gray),
+        ),
+    ];
+
+    if let Some(bounds) = find_non_white_gray_bounds(&gray, 245) {
+        let padded =
+            crop_gray_with_padding(&gray, bounds, (gray.width().min(gray.height()) / 28).max(8));
+        attempts.push(("Native content crop".to_string(), padded.clone()));
+        attempts.push((
+            "Native content crop threshold".to_string(),
+            threshold_gray_image(&padded, 210),
+        ));
+        attempts.push((
+            "Native content crop rotated".to_string(),
+            imageops::rotate180(&padded),
+        ));
+        attempts.push((
+            "Native scaled content crop".to_string(),
+            scaled_gray(&padded, 2),
+        ));
+    }
+
+    let upper = upper_middle_gray_crop(&gray);
+    attempts.push(("Native upper-middle crop".to_string(), upper.clone()));
+    attempts.push((
+        "Native upper-middle threshold".to_string(),
+        threshold_gray_image(&upper, 210),
+    ));
+    attempts.push((
+        "Native upper-middle rotated".to_string(),
+        imageops::rotate180(&upper),
+    ));
+    attempts.push(("Native scaled crop".to_string(), scaled_gray(&upper, 2)));
+    attempts.push(("Native scaled crop 3x".to_string(), scaled_gray(&upper, 3)));
+
+    for (label, attempt_image) in attempts {
+        if let Some(result) = decode_qr_from_gray_image(attempt_image, &label) {
+            return Ok(result);
+        }
+    }
+
+    Err("No QR or barcode was found after native decode attempts.".to_string())
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -3385,7 +3722,10 @@ pub fn run() {
             print_current_image,
             ai_magic,
             list_scanner_devices,
-            scan_from_device
+            scan_from_device,
+            copy_scanned_image,
+            read_scanned_image_data_url,
+            decode_scanned_image_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

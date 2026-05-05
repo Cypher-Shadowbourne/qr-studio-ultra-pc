@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import { implementedAiProviders } from '$lib/data/aiProviders';
 
 export type AiProvider = 'groq' | 'gemini' | 'deepseek' | 'openrouter' | 'openai';
 
@@ -14,7 +15,7 @@ const providerKeys: Record<AiProvider, string> = {
 
 const providerStorageKey = 'qr_studio_ai_provider';
 const defaultProvider: AiProvider = 'groq';
-const providers: AiProvider[] = ['groq', 'gemini', 'deepseek', 'openrouter', 'openai'];
+const providers = implementedAiProviders.map((provider) => provider.id) as AiProvider[];
 
 function readStorage(key: string) {
     return browser ? localStorage.getItem(key) || '' : '';

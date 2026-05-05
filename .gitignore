@@ -11,6 +11,7 @@ Thumbs.db
 
 # Dependencies
 node_modules/
+.dotnet/
 
 # Frontend build output
 build/
@@ -51,6 +52,10 @@ local.properties
 target/
 src-tauri/target/
 src-tauri/gen/schemas/
+scanner-helper/bin/
+scanner-helper/obj/
+scanner-helper/publish/
+scanner-helper/publish-single/
 
 # Tauri release bundles and generated installers
 src-tauri/target/**/bundle/

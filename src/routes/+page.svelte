@@ -8,6 +8,29 @@
   import Settings from "./Settings.svelte";
   import ScanHubModal from "$lib/scanner/ScanHubModal.svelte";
   import type { ScanResult } from "$lib/scanner/types";
+  import { implementedExportFormats } from "$lib/data/exportFormats";
+  import { gradientPresets, type GradientPreset, type GradientStop } from "$lib/data/gradientPresets";
+  import { implementedQrContentTypes } from "$lib/data/qrContentTypes";
+  import {
+    RING_GLOW_COLOR_SOURCES,
+    RING_GLOW_MODES,
+    RING_STYLES,
+    normalizeRingStyle,
+    type RingGlowColorSource,
+    type RingGlowMode,
+    type RingStyleId
+  } from "$lib/data/ringStyles";
+  import { AI_MAGIC_CATEGORIES } from "$lib/data/aiMagicCategories";
+  import { AI_MAGIC_EXAMPLES } from "$lib/data/aiMagicExamples";
+  import { BACKGROUND_SHAPES, MODULE_SHAPES, EYE_SHAPES, FILL_TYPES } from "$lib/data/moduleShapes";
+  import { implementedCryptoNetworks } from "$lib/data/cryptoNetworks";
+  import { implementedSocialPlatforms } from "$lib/data/socialPlatforms";
+  import {
+    defaultEncryptionAlgorithm,
+    implementedEncryptionAlgorithms,
+    normalizeEncryptionAlgorithm
+  } from "$lib/data/encryptionAlgorithms";
+  import { wifiSecurityTypes } from "$lib/data/wifiSecurityTypes";
   import { Format, scan, cancel, checkPermissions, requestPermissions, openAppSettings } from "@tauri-apps/plugin-barcode-scanner";
   import { open as openDialog, save } from "@tauri-apps/plugin-dialog";
   import { BarcodeFormat, BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
@@ -21,106 +44,6 @@
     label: string;
     message: string;
   };
-
-  type RingFamily = 'geometric' | 'decorative' | 'mystic' | 'tech' | 'expressive';
-
-  type RingStyleId =
-    | 'none' | 'solid' | 'double' | 'triple' | 'dotted' | 'dashed' | 'rounded' | 'diamond' | 'gradient'
-    | 'inset' | 'offset' | 'segmented' | 'beveled' | 'embossed' | 'engraved' | 'hex' | 'octagon' | 'square_frame'
-    | 'beaded' | 'pearl' | 'rope' | 'chain' | 'laurel' | 'lotus' | 'crown' | 'filigree' | 'art_deco'
-    | 'rune' | 'sigil' | 'glyph' | 'oracle' | 'celestial' | 'constellation' | 'eclipse' | 'halo' | 'sacred_geometry' | 'alchemical'
-    | 'hud' | 'circuit' | 'scanner' | 'pulse' | 'data' | 'cyber' | 'holographic' | 'targeting'
-    | 'wave' | 'flame' | 'smoke' | 'shard' | 'solar_flare' | 'electric' | 'frost' | 'crystal' | 'neon_glow';
-
-  type RingGlowMode = 'off' | 'soft' | 'neon' | 'outer_aura' | 'inner_glow' | 'dual' | 'pulse';
-
-  type RingGlowColorSource = 'ring' | 'gradient' | 'text' | 'custom';
-
-  type RingStyleDefinition = {
-    id: RingStyleId;
-    label: string;
-    family: RingFamily;
-    supportsGlow: boolean;
-    implemented?: boolean;
-  };
-
-  const RING_STYLES: RingStyleDefinition[] = [
-    { id: 'none', label: 'No Ring (Overlay Only)', family: 'geometric', supportsGlow: false, implemented: true },
-    { id: 'solid', label: 'Solid Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'double', label: 'Double Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'triple', label: 'Triple Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'dotted', label: 'Dotted Ring (Dots)', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'dashed', label: 'Dashed Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'rounded', label: 'Rounded Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'diamond', label: 'Diamond Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'gradient', label: 'Gradient Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'inset', label: 'Inset Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'offset', label: 'Offset Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'segmented', label: 'Segmented Ring', family: 'geometric', supportsGlow: true, implemented: true },
-    { id: 'beveled', label: 'Beveled Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'embossed', label: 'Embossed Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'engraved', label: 'Engraved Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'hex', label: 'Hex Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'octagon', label: 'Octagon Ring', family: 'geometric', supportsGlow: true, implemented: false },
-    { id: 'square_frame', label: 'Square Frame Ring', family: 'geometric', supportsGlow: true, implemented: false },
-
-    { id: 'beaded', label: 'Beaded Ring', family: 'decorative', supportsGlow: true, implemented: true },
-    { id: 'pearl', label: 'Pearl Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'rope', label: 'Rope Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'chain', label: 'Chain Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'laurel', label: 'Laurel Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'lotus', label: 'Lotus Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'crown', label: 'Crown Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'filigree', label: 'Filigree Ring', family: 'decorative', supportsGlow: true, implemented: false },
-    { id: 'art_deco', label: 'Art Deco Ring', family: 'decorative', supportsGlow: true, implemented: false },
-
-    { id: 'rune', label: 'Rune Ring', family: 'mystic', supportsGlow: true, implemented: true },
-    { id: 'sigil', label: 'Sigil Ring', family: 'mystic', supportsGlow: true, implemented: false },
-    { id: 'glyph', label: 'Glyph Ring', family: 'mystic', supportsGlow: true, implemented: false },
-    { id: 'oracle', label: 'Oracle Ring', family: 'mystic', supportsGlow: true, implemented: false },
-    { id: 'celestial', label: 'Celestial Ring', family: 'mystic', supportsGlow: true, implemented: true },
-    { id: 'constellation', label: 'Constellation Ring', family: 'mystic', supportsGlow: true, implemented: false },
-    { id: 'eclipse', label: 'Eclipse Ring', family: 'mystic', supportsGlow: true, implemented: true },
-    { id: 'halo', label: 'Halo Ring', family: 'mystic', supportsGlow: true, implemented: false },
-    { id: 'sacred_geometry', label: 'Sacred Geometry Ring', family: 'mystic', supportsGlow: true, implemented: true },
-    { id: 'alchemical', label: 'Alchemical Ring', family: 'mystic', supportsGlow: true, implemented: false },
-
-    { id: 'hud', label: 'HUD Ring', family: 'tech', supportsGlow: true, implemented: true },
-    { id: 'circuit', label: 'Circuit Ring', family: 'tech', supportsGlow: true, implemented: true },
-    { id: 'scanner', label: 'Scanner Ring', family: 'tech', supportsGlow: true, implemented: false },
-    { id: 'pulse', label: 'Pulse Ring', family: 'tech', supportsGlow: true, implemented: false },
-    { id: 'data', label: 'Data Ring', family: 'tech', supportsGlow: true, implemented: false },
-    { id: 'cyber', label: 'Cyber Ring', family: 'tech', supportsGlow: true, implemented: false },
-    { id: 'holographic', label: 'Holographic Ring', family: 'tech', supportsGlow: true, implemented: false },
-    { id: 'targeting', label: 'Targeting Ring', family: 'tech', supportsGlow: true, implemented: true },
-
-    { id: 'wave', label: 'Wave Ring', family: 'expressive', supportsGlow: true, implemented: false },
-    { id: 'flame', label: 'Flame Ring', family: 'expressive', supportsGlow: true, implemented: true },
-    { id: 'smoke', label: 'Smoke Ring', family: 'expressive', supportsGlow: true, implemented: false },
-    { id: 'shard', label: 'Shard Ring', family: 'expressive', supportsGlow: true, implemented: false },
-    { id: 'solar_flare', label: 'Solar Flare Ring', family: 'expressive', supportsGlow: true, implemented: false },
-    { id: 'electric', label: 'Electric Ring', family: 'expressive', supportsGlow: true, implemented: false },
-    { id: 'frost', label: 'Frost Ring', family: 'expressive', supportsGlow: true, implemented: false },
-    { id: 'crystal', label: 'Crystal Ring', family: 'expressive', supportsGlow: true, implemented: true },
-    { id: 'neon_glow', label: 'Neon Glow Ring', family: 'tech', supportsGlow: true, implemented: true }
-  ];
-
-  const RING_GLOW_MODES = [
-    { id: 'off', label: 'Off' },
-    { id: 'soft', label: 'Soft Glow' },
-    { id: 'neon', label: 'Neon Glow' },
-    { id: 'outer_aura', label: 'Outer Aura' },
-    { id: 'inner_glow', label: 'Inner Glow' },
-    { id: 'dual', label: 'Dual Glow' },
-    { id: 'pulse', label: 'Pulse Glow' }
-  ];
-
-  const RING_GLOW_COLOR_SOURCES = [
-    { id: 'ring', label: 'Match Ring Color' },
-    { id: 'gradient', label: 'Match QR Gradient' },
-    { id: 'text', label: 'Match Text Color' },
-    { id: 'custom', label: 'Custom Glow Color' }
-  ];
 
   type StudioTemplate = {
     id: string;
@@ -147,29 +70,12 @@
     score: number;
   };
 
-  type GradientPreset = {
-    name: string;
-    c1: string;
-    c2: string;
-    c3: string;
-    c4?: string;
-    s1?: number;
-    s2?: number;
-    s3?: number;
-    s4?: number;
-    stops?: GradientStop[];
-  };
-
-  type GradientStop = {
-    color: string;
-    offset: number;
-  };
-
   // Data Types & Variables
   let dataType = "URL";
   let qrData = "your text here";
   let wifiSsid = "";
   let wifiPass = "";
+  let wifiSecurity = "WPA";
   
   let petName = "";
   let microchipNum = "";
@@ -230,109 +136,18 @@
   let showAiMagic = false;
   let currentView = "studio"; // "studio" or "settings"
   let aiCategory = "Artistic";
-  const aiCategories = ["Artistic", "Business", "Religious", "Sport", "Barista", "LGBTQI+"];
-  const aiCategoryIcons: Record<string, string> = {
-    Artistic: "🎨",
-    Business: "💼",
-    Religious: "🛕",
-    Sport: "🏆",
-    Barista: "☕",
-    "LGBTQI+": "🏳️‍🌈"
-  };
+  const aiCategories = AI_MAGIC_CATEGORIES.map(c => c.id);
+  const aiCategoryIcons: Record<string, string> = Object.fromEntries(AI_MAGIC_CATEGORIES.map(c => [c.id, c.icon]));
+
+  const centerOverlayRingStyles = RING_STYLES.filter(style =>
+    style.implemented &&
+    ['none', 'solid', 'double', 'dotted', 'dashed', 'rounded', 'diamond', 'gradient', 'neon_glow'].includes(style.id)
+  );
 
   function aiCategorySelectLabel(category: string) {
     return `${aiCategoryIcons[category] ?? "✨"} Select ${category} Magic`;
   }
 
-  const aiExamples: Record<string, { label: string; value: string }[]> = {
-    "Artistic": [
-      { label: "🌿 Emerald forest oracle", value: "Emerald forest oracle, glowing runes, gold fireflies, soft teal mist, sacred botanical sigils, mystical nature depth, hyper-detailed moss" },
-      { label: "🌙 Moonlit witch garden", value: "Moonlit witch garden, amethyst petals, silver fog, luminous crystal altar, enchanted night bloom, mystical starlight, cinematic dark fantasy" },
-      { label: "🦊 Cyberpunk spirit fox", value: "Cyberpunk spirit fox, holographic neon fur, violet aura, electric rain, chrome shrine reflections, vibrant synthwave colors, sharp digital art" },
-      { label: "💎 Luxury black marble", value: "Luxury black marble temple, liquid gold veins, royal purple glow, celestial halo, premium mystic depth, elegant architectural textures, photorealistic" },
-      { label: "🐉 Cosmic nebula dragon", value: "Cosmic nebula dragon, teal stardust, ultraviolet wings, radiant eclipse ring, ancient astral symbols, vast galactic scale, ethereal celestial lighting" },
-      { label: "🔥 Volcanic phoenix sigil", value: "Volcanic phoenix sigil, obsidian shards, molten amber glow, smoke-lit feathers, dramatic inferno aura, high-contrast embers, cinematic fire" },
-      { label: "❄️ Frozen aurora cathedral", value: "Frozen aurora cathedral, ethereal turquoise and violet light, crystalline ice architecture, shimmering frost fractals, celestial winter hush, hyper-detailed glass textures, arctic luminescence" },
-      { label: "🔭 Astral observatory oracle", value: "Astral observatory oracle, spinning gold astrolabes, deep cosmic indigo, swirling star nebulae, ancient parchment and brass, mystical galactic alignment, ethereal starlight bokeh" },
-      { label: "🖤 Obsidian royale", value: "Obsidian royale, polished black volcanic glass, liquid molten gold accents, deep velvet shadows, regal crown motifs, sharp geometric elegance, ultra-premium cinematic lighting" },
-      { label: "🦌 Ancient stag druid grove", value: "Ancient stag druid grove, towering emerald oaks, sun-drenched moss, ethereal white stag with glowing antlers, floating forest pollen, sacred Celtic stone circles, lifelike botanical depth" },
-      { label: "🧪 Bio-arcane neon relic", value: "Bio-arcane neon relic, pulsing electric vines, fluorescent cyan fungi, ancient stone tech-sigils, overgrown cyberpunk temple, vibrant radioactive bloom, sharp macro-detail" },
-      { label: "🩸 Crimson eclipse covenant", value: "Crimson eclipse covenant, blood-moon lighting, gothic dark marble, ritualistic silver daggers, swirling red smoke, occult shadow-play, dramatic cinematic high-contrast" },
-      { label: "🌊 Atlantean relic bloom", value: "Atlantean relic bloom, luminous deep-sea flora, bioluminescent teal pearls, ancient submerged ruins, shimmering water caustic light, majestic underwater palace, photorealistic marine textures" },
-      { label: "🕯️ Victorian gothic séance", value: "Victorian gothic séance, ornate mahogany furniture, flickering lace-covered candles, ethereal ghostly mist, deep damask crimson, antique brass spirit board, moody dark-academia realism" },
-      { label: "🌸 Celestial sakura shrine", value: "Celestial sakura shrine, glowing cherry blossoms, radiant pink and pearl white, floating petal vortex, sacred Shinto architecture, ethereal morning mist, soft divine lighting" },
-      { label: "🦁 Solar lion throne", value: "Solar lion throne, radiant gold and amber, majestic lion head carving, blazing sun rays, desert palace luxury, shimmering heat haze, brilliant solar flare flares, grand regal scale" },
-      { label: "🍄 Mycelial forest oracle", value: "Mycelial forest oracle, glowing bioluminescent mushrooms, purple and lime fungal networks, misty fungal spores, ancient spirit masks, whimsical enchanted undergrowth, hyper-vivid nature" },
-      { label: "💎 Prismatic crystal chamber", value: "Prismatic crystal chamber, rainbow light refraction, jagged diamond formations, iridescent mineral walls, glowing quartz clusters, sharp crystalline clarity, ethereal spectral colors" },
-      { label: "💀 Dia de Muertos", value: "Dia de Muertos celebration, intricate sugar skull patterns, vibrant marigold orange and deep purple, glowing candlelit altar, ornate floral embroidery, festive papel picado, soulful Mexican folk art aesthetic, hyper-detailed and colorful --center-image-prompt: 'A majestic, highly-detailed ornate sugar skull with intricate floral patterns, glowing eyes, and gold filigree, centered and isolated on a clean background'" }
-    ],
-    "Business": [
-      { label: "☕ Artisan espresso lounge", value: "Artisan espresso lounge, rustic dark oak wood, steaming porcelain cup, roasted coffee beans, warm amber lighting, cozy Parisian cafe atmosphere, hyper-realistic textures, boutique branding" },
-      { label: "🍽️ Fine dining noir", value: "Fine dining noir, polished obsidian table, silver cutlery reflections, white truffle garnish, dramatic spotlighting, ultra-luxury restaurant aesthetic, sophisticated minimalist elegance" },
-      { label: "🍣 Neon sushi bar", value: "Neon sushi bar, Tokyo night street vibes, glowing cyan and magenta signs, fresh sashimi platter, sleek black slate, vibrant cyberpunk culinary art, sharp cinematic focus" },
-      { label: "🧁 Pastel bakery heaven", value: "Pastel bakery heaven, soft macaron colors, dusted flour, vintage copper whisks, warm sourdough crust, whimsical flour-mill aesthetic, soft morning sunlight, charming artisanal bakery" },
-      { label: "🍷 Regal vineyard estate", value: "Regal vineyard estate, deep burgundy velvet, crystal wine decanter, aged oak barrels, golden sunset over rolling hills, prestigious winery branding, lifelike grape textures, elegant" },
-      { label: "🍔 Urban craft burger", value: "Urban craft burger, industrial brick background, melting aged cheddar, charred brioche bun, rustic paper wrapping, bold gastropub aesthetic, high-contrast food photography, gritty street-food style" },
-      { label: "🏢 Corporate tech summit", value: "Corporate tech summit, brushed aluminum, glowing circuit patterns, glass skyscraper reflections, deep navy and silver, futuristic executive branding, sharp professional architectural lines" },
-      { label: "🛋️ Scandi interior boutique", value: "Scandi interior boutique, light ash wood, minimalist ceramic vases, soft linen textures, natural daylight, clean hygge aesthetic, premium furniture showroom, photorealistic interior design" },
-      { label: "💍 Diamond jewelry vault", value: "Diamond jewelry vault, velvet black display, prismatic diamond refraction, platinum bands, ethereal shimmer, high-end luxury boutique, sharp macro jewelry detail, royal branding" },
-      { label: "🧘 Zen wellness spa", value: "Zen wellness spa, smooth river stones, bamboo stalks, soft mist, eucalyptus leaves, calming teal and slate tones, organic skincare aesthetic, peaceful spiritual retreat branding" },
-      { label: "🏎️ Exotic supercar club", value: "Exotic supercar club, forged carbon fiber, glowing taillight streaks, polished asphalt, electric blue accents, aggressive high-performance branding, cinematic motion-blur photography" },
-      { label: "🚢 Luxury yacht charter", value: "Luxury yacht charter, teak wood deck, sparkling Mediterranean turquoise water, white leather seating, golden sun-kissed horizon, elite maritime branding, photorealistic ocean spray" },
-      { label: "🇲🇽 Hacienda Mexicana", value: "Hacienda Mexicana, sun-drenched terracotta walls, hand-painted talavera tiles, vibrant bougainvillea, rustic wrought iron, warm desert sunset glow, authentic high-end Mexican restaurant, photorealistic textures" },
-      { label: "🌯 Gourmet burrito bar", value: "Gourmet burrito bar, fresh lime and cilantro, charred corn, vibrant salsa roja, rustic wooden serving boards, industrial kitchen aesthetic, bold street-food colors, high-contrast culinary photography" },
-      { label: "🇹🇭 Royal Thai orchid", value: "Royal Thai orchid, ornate gold leaf carvings, lotus flower pond, silk textures, warm amber temple lighting, exotic spices, elegant Southeast Asian luxury dining, cinematic atmosphere" },
-      { label: "🏮 Imperial Chinese palace", value: "Imperial Chinese palace, red silk lanterns, carved dark wood, jade accents, misty mountain ink-wash background, traditional upscale oriental dining, elegant calligraphy motifs, majestic lighting" }
-    ],
-    "Religious": [
-      { label: "⛪ Grand Gothic cathedral", value: "Grand Gothic cathedral, soaring vaulted ceilings, stained glass windows casting rainbow light, intricate stone carvings, divine sunbeams through incense smoke, hyper-detailed architectural depth, cinematic sacred atmosphere --center-image-prompt: 'A majestic stone Gothic cathedral with intricate spires and a glowing stained glass window, centered and isolated on a clean background'" },
-      { label: "🕌 Golden mosque serenity", value: "Golden mosque serenity, shimmering turquoise tiles, majestic gold domes, intricate geometric arabesque patterns, peaceful courtyard with reflecting pool, soft sunset light, photorealistic architectural detail --center-image-prompt: 'A beautiful golden mosque dome with intricate turquoise patterns and a crescent moon finial, centered and isolated on a clean background'" },
-      { label: "🕉️ Himalayan Shiva temple", value: "Himalayan Shiva temple, ancient stone architecture amidst snowy peaks, glowing brass oil lamps, saffron-colored silks, swirling sacred smoke, mystical mountain atmosphere, lifelike textures, divine presence --center-image-prompt: 'An ornate golden Om symbol floating above a mystical stone temple altar with glowing embers, centered and isolated on a clean background'" },
-      { label: "🕍 Sacred Jerusalem light", value: "Sacred Jerusalem light, ancient limestone walls, golden glow of the Western Wall, Star of David motifs, olive branches, ethereal desert twilight, profound spiritual depth, photorealistic historical textures --center-image-prompt: 'A polished silver Star of David with intricate filigree, glowing with a soft blue and gold light, centered and isolated on a clean background'" },
-      { label: "☸️ Zen mountain monastery", value: "Zen mountain monastery, minimalist dark wood architecture, cherry blossoms in the wind, peaceful stone garden, Dharma wheel motifs, misty valley background, serene and balanced composition, hyper-detailed nature --center-image-prompt: 'A golden Dharma wheel (Dharmachakra) with intricate engravings, floating amidst soft cherry blossom petals, centered and isolated on a clean background'" },
-      { label: "🪔 Diwali festival of light", value: "Diwali festival of light, thousands of glowing clay diyas, vibrant rangoli patterns, golden marigold garlands, dark night sky with distant fireworks, festive and warm atmosphere, sharp macro food and flower detail --center-image-prompt: 'A beautifully decorated clay diya lamp with a bright, steady flame and intricate floral patterns around it, centered and isolated on a clean background'" },
-      { label: "⛩️ Shinto spirit shrine", value: "Shinto spirit shrine, vibrant vermilion torii gate, ancient cedar forest, sacred paper shimenawa ropes, ethereal morning mist, mystical Japanese folklore aesthetic, sharp focus on wood and rope textures --center-image-prompt: 'A majestic vermilion Torii gate standing tall against a background of soft white mist and cherry blossoms, centered and isolated on a clean background'" },
-      { label: "✝️ Ethereal celestial cross", value: "Ethereal celestial cross, radiant white and gold light, floating amongst soft clouds, divine halo effect, sacred angelic atmosphere, hyper-realistic light refraction, peaceful and grand spiritual vision --center-image-prompt: 'A stunning, hyper-detailed golden cross with radiant light beams and intricate celestial engravings, centered and isolated on a clean background'" },
-      { label: "🕍 Ancient Egyptian sanctuary", value: "Ancient Egyptian sanctuary, massive sandstone pillars, glowing golden hieroglyphics, Ankh and Eye of Horus symbols, flickering torchlight, mysterious desert temple depth, cinematic lighting --center-image-prompt: 'An ornate golden Ankh symbol with inlaid lapis lazuli and turquoise, glowing with ancient power, centered and isolated on a clean background'" },
-      { label: "🧘 Bodhi tree enlightenment", value: "Bodhi tree enlightenment, massive ancient fig tree, golden Buddha silhouette, floating lotus flowers, radiant aura of peace, emerald green leaves with gold veins, ethereal spiritual awakening, hyper-detailed --center-image-prompt: 'A glowing golden lotus flower in full bloom, with intricate petals and a radiant spiritual aura, centered and isolated on a clean background'" }
-    ],
-    "Sport": [
-      { label: "⚽ Champions League Final", value: "UEFA Champions League Final atmosphere, pristine emerald grass with mowed patterns, massive stadium floodlights creating lens flares, cinematic depth of field, rain-slicked pitch reflections, silver trophy glisten, high-stakes football drama, photorealistic textures --center-image-prompt: 'A hyper-detailed, classic black and white football (soccer ball) with silver stitching, glowing with a divine aura of victory, centered and isolated on a clean background'" },
-      { label: "🏎️ Monaco Grand Prix", value: "Monaco Grand Prix street circuit, blurred F1 car at high speed, glowing brake discs, sun-drenched Mediterranean architecture, heat haze rising from asphalt, vibrant red and white racing curbs, dynamic motion energy, cinematic wide-angle --center-image-prompt: 'A sleek, futuristic racing helmet with an iridescent visor reflecting a city circuit at sunset, centered and isolated on a clean background'" },
-      { label: "🏀 NBA All-Star Arena", value: "NBA All-Star basketball arena, polished hardwood floor with high reflections, glowing jumbotron light, dramatic arena shadows, professional basketball texture, orange and deep blue lighting, intense sports energy, hyper-realistic depth --center-image-prompt: 'A textured orange basketball with glowing golden grooves, suspended in mid-air with a light trail effect, centered and isolated on a clean background'" },
-      { label: "🎾 Wimbledon Center Court", value: "Wimbledon Center Court grass, pristine white tennis attire, soft English sunlight, blurred crowd in the background, yellow fuzzy tennis ball with macro detail, elegant sports tradition, lifelike textures, peaceful yet competitive atmosphere --center-image-prompt: 'A vibrant yellow tennis ball with intricate felt texture and a soft white glow, centered and isolated on a clean background'" },
-      { label: "🥊 Midnight Boxing Ring", value: "Midnight boxing ring, single spotlight beam through misty atmosphere, heavy leather bag, red boxing gloves with sweat drops, high-contrast shadows, gritty combat-sports aesthetic, cinematic monochrome with red accents --center-image-prompt: 'A pair of professional red leather boxing gloves, laced together and hanging, with realistic leather grain and stitching, centered and isolated on a clean background'" },
-      { label: "⛳ Master's Green Serenity", value: "Augusta National style golf course, manicured green fairways, blooming pink azaleas, morning dew on a dimpled white golf ball, peaceful pine forest background, luxury sports branding, photorealistic nature and equipment --center-image-prompt: 'A dimpled white golf ball resting on a silver tee, with a soft morning glow and sharp macro-detail, centered and isolated on a clean background'" },
-      { label: "🏈 Super Bowl Stadium", value: "NFL Super Bowl atmosphere, massive American football stadium, fireworks in the night sky, vibrant team colors in floodlights, textured pigskin football, intense gridiron drama, cinematic sports broadcasting aesthetic --center-image-prompt: 'A professional American football with detailed leather texture and white laces, glowing with stadium light, centered and isolated on a clean background'" },
-      { label: "🏒 NHL Winter Classic", value: "NHL Winter Classic outdoor ice rink, carved ice tracks, blue and red line reflections, cool arctic blue lighting, falling snow, high-speed hockey action blur, crisp winter sports atmosphere, photorealistic ice textures --center-image-prompt: 'A black hockey puck with a detailed team logo embossed in silver, resting on a bed of fresh ice shavings, centered and isolated on a clean background'" },
-      { label: "🚲 Tour de France Peak", value: "Tour de France mountain climb, winding alpine roads, peloton of cyclists in vibrant jerseys, majestic sun-lit mountain peaks, lens flare, high-end carbon fiber bicycle textures, epic endurance sports atmosphere --center-image-prompt: 'A high-tech bicycle wheel with carbon fiber spokes and a glowing valve, symbolizing speed and precision, centered and isolated on a clean background'" },
-      { label: "🌊 Pipeline Surf Break", value: "Massive Pipeline surf break, crystal clear turquoise barrel wave, white ocean spray, tropical sun-glint on water, deep blue ocean depth, adrenaline-fueled water sports, hyper-detailed liquid physics --center-image-prompt: 'A sleek, polished surfboard with a vibrant tribal wave design, standing upright on white sand, centered and isolated on a clean background'" }
-    ],
-    "Barista": [
-      { label: "☕ Classic heart latte", value: "Premium espresso with a perfect white milk heart latte art, rich hazelnut crema, steam-swirled microfoam, cozy morning cafe sunlight, dark mahogany wood background, hyper-realistic coffee texture, professional barista craft --center-image-prompt: 'A top-down view of a white ceramic coffee cup with a perfect, elegant milk-foam heart latte art in the center, rich crema ring, isolated on a clean background'" },
-      { label: "🌿 Rosetta botanical pour", value: "Artisanal latte with intricate rosetta leaf latte art, silky smooth microfoam, golden espresso base, rustic slate countertop, soft morning window light, botanical elegance, sharp macro coffee details --center-image-prompt: 'A beautiful, symmetrical rosetta milk-foam pattern in a dark ceramic cup, showing fine detailed leaves, centered and isolated on a clean background'" },
-      { label: "🦢 Graceful swan etch", value: "Luxury cappuccino featuring a majestic swan latte art, delicate etched wings, creamy velvet texture, polished marble cafe table, elegant gold-rimmed cup, high-end boutique coffee aesthetic, cinematic lighting --center-image-prompt: 'An intricate milk-foam swan latte art with detailed wings and a graceful neck, centered in a latte cup, isolated on a clean background'" },
-      { label: "🐻 Cute 3D bear foam", value: "Playful 3D latte art bear sculpted from thick milk foam, chocolate powder details, whimsical Japanese cafe style, warm pastel ceramic cup, soft focus background, charming and lifelike, fluffy texture --center-image-prompt: 'A cute 3D bear made of thick white milk foam peeking out of a coffee cup, with small chocolate eyes and nose, centered and isolated on a clean background'" },
-      { label: "🌌 Galaxy charcoal latte", value: "Stunning activated charcoal latte with swirling galaxy latte art, edible silver glitter stars, deep indigo and black swirls, white nebula foam, mysterious cosmic aesthetic, neon cafe lighting, futuristic barista art --center-image-prompt: 'A black charcoal latte with a swirling white and purple nebula milk-foam pattern, sparkling with edible glitter, centered and isolated on a clean background'" },
-      { label: "🦁 Majestic lion mane", value: "Bold espresso with a fierce lion latte art, intricate foam mane details, dark roast crema, rustic copper cup, warm amber lighting, powerful artisanal craft, hyper-detailed food photography --center-image-prompt: 'A detailed lion face latte art with a majestic mane made of textured milk foam, centered in a dark coffee cup, isolated on a clean background'" },
-      { label: "🦄 Mythical unicorn swirl", value: "Whimsical pink and white latte, unicorn silhouette latte art, rainbow sprinkle accents, pearlescent foam, soft clouds of steam, magical fairytale cafe aesthetic, vibrant and dreamlike colors --center-image-prompt: 'An elegant unicorn silhouette latte art with a flowing mane, in a soft pink and white milk foam, centered and isolated on a clean background'" },
-      { label: "🍂 Autumn maple leaf", value: "Seasonal pumpkin spice latte, vibrant orange and white maple leaf latte art, cinnamon dusting, rustic wooden table with dried leaves, warm cozy autumn vibes, lifelike textures, soft golden hour glow --center-image-prompt: 'A perfect orange-tinted maple leaf latte art pattern in a rustic ceramic mug, with a light dusting of cinnamon, centered and isolated on a clean background'" },
-      { label: "🌵 Desert cactus bloom", value: "Creative matcha latte with a green cactus latte art, tiny white foam flowers, terracotta cup, bright sunny cafe interior, minimalist desert aesthetic, sharp focus on vibrant green matcha textures --center-image-prompt: 'A green matcha latte with a white milk-foam cactus pattern and small pink flower details, centered and isolated on a clean background'" },
-      { label: "💎 Diamond geometric pour", value: "Sophisticated modern latte with sharp geometric diamond latte art, ultra-fine microfoam, sleek matte black cup, minimalist high-tech cafe, cool blue and silver lighting, precise professional branding --center-image-prompt: 'A sharp, geometric diamond-shaped milk-foam pattern on a dark espresso base, showing precise lines and symmetry, centered and isolated on a clean background'" }
-    ],
-    "LGBTQI+": [
-      { label: "🏳️‍🌈 Pride rainbow flag", value: "Vibrant pride rainbow flag flowing in the wind, hyper-realistic fabric textures, golden hour sunlight, soft sky background, celebration of diversity, brilliant spectral colors, cinematic lighting --center-image-prompt: 'A beautiful, flowing pride rainbow flag with realistic fabric folds and a soft golden glow, centered and isolated on a clean background'" },
-      { label: "🏳️‍⚧️ Trans pride orchid", value: "Ethereal orchid flower in trans pride colors (soft blue, pink, and white), translucent petals, crystalline morning dew, mystical garden atmosphere, gentle divine lighting, soft focus bokeh, photorealistic botanical detail --center-image-prompt: 'An exquisite orchid flower with soft blue, pink, and white petals, glowing with a gentle inner light, centered and isolated on a clean background'" },
-      { label: "💖 Bi-pride nebula", value: "Stunning cosmic nebula in bisexual pride colors (magenta, lavender, and royal blue), swirling stardust, glowing celestial fractals, deep space depth, vibrant ethereal light, majestic galactic scale --center-image-prompt: 'A swirling cosmic heart shape made of vibrant magenta, lavender, and royal blue stardust, centered and isolated on a clean background'" },
-      { label: "✨ Queer magic crystals", value: "Prismatic crystal cluster reflecting a full rainbow spectrum, jagged geometric formations, iridescent mineral surfaces, glowing with magical energy, dark velvet background, sharp macro-detail, ethereal spectral lighting --center-image-prompt: 'A cluster of sharp, iridescent rainbow crystals glowing with a magical aura, centered and isolated on a clean background'" },
-      { label: "🌆 Non-binary sunset", value: "Breathtaking cityscape at sunset in non-binary colors (yellow, white, purple, and black), silhouettes of modern architecture, vibrant sky gradients, cinematic urban atmosphere, reflective glass surfaces --center-image-prompt: 'A modern skyscraper silhouette against a vibrant yellow and purple sunset sky, with a soft white glow, centered and isolated on a clean background'" },
-      { label: "🦁 Pan-pride lion", value: "Majestic lion with a mane in pansexual pride colors (vibrant pink, yellow, and cyan), hyper-detailed fur textures, regal expression, golden desert background, brilliant solar lighting, cinematic animal portrait --center-image-prompt: 'A majestic lion head with a colorful pink, yellow, and cyan mane, glowing with a solar aura, centered and isolated on a clean background'" },
-      { label: "🖤 Ace-pride obsidian", value: "Polished obsidian and white marble sculpture in asexual pride colors (black, grey, white, and purple), sleek geometric lines, liquid purple accents, ultra-premium minimalist aesthetic, sharp focus, dramatic lighting --center-image-prompt: 'A sleek, geometric spade symbol made of polished black obsidian and purple crystal, centered and isolated on a clean background'" },
-      { label: "🎭 Genderfluid masquerade", value: "Ornate Venetian mask in genderfluid pride colors (pink, white, purple, black, and blue), intricate filigree, soft silk ribbons, mystical ballroom atmosphere, dramatic chiaroscuro lighting, hyper-detailed textures --center-image-prompt: 'An ornate, highly-detailed masquerade mask with flowing pink, blue, and purple silk ribbons, centered and isolated on a clean background'" },
-      { label: "🌿 Lesbian pride grove", value: "Lush botanical grove in lesbian pride colors (shades of orange, white, and pink), blooming sunset roses, dappled forest light, ethereal mist, peaceful nature sanctuary, hyper-realistic floral textures --center-image-prompt: 'A beautiful bouquet of roses in sunset orange, white, and deep pink, glowing with a soft natural light, centered and isolated on a clean background'" },
-      { label: "🌟 Intersex pride sun", value: "Radiant golden sun with a purple ring motif, intersex pride colors, celestial solar flares, deep indigo sky, mystical astronomical alignment, brilliant glowing energy, majestic and grand scale --center-image-prompt: 'A radiant golden sun with a bold purple circle in the center, glowing with celestial energy, centered and isolated on a clean background'" }
-    ]
-  };
 
   async function handleAiMagicGenerate(moreFlair = false) {
     if (!aiMagicPrompt.trim()) return;
@@ -598,7 +413,7 @@
   $: if (initialLoadDone && typeof runGeneration === 'function') {
       // Trigger update on any of these variables
       const _trigger = [
-        dataType, qrData, wifiSsid, wifiPass,
+        dataType, qrData, wifiSsid, wifiPass, wifiSecurity,
         petName, microchipNum, ownerName, ownerPhone, ownerAddr,
         vCardFirst, vCardLast, vCardOrg, vCardPhone, vCardEmail,
         emailTo, emailSub, emailBody, smsPhone, smsMsg, phoneNum, geoLat, geoLng,
@@ -667,7 +482,7 @@
   let encryptPlaintext = "";
   let encryptPassphrase = "";
   let showEncryptPassphrase = false;
-  let encryptionAlgorithm = "chacha20-poly1305";
+  let encryptionAlgorithm = defaultEncryptionAlgorithm;
   let encryptedPayload = "";
   let encryptedForensicDate = "";
   let decryptPayload = "";
@@ -678,12 +493,14 @@
   let cryptoBusy = false;
   let scanDecryptSuccessTimer: ReturnType<typeof setTimeout> | null = null;
   let encryptStrength = { label: "Not set", className: "empty", percent: 0 };
+  $: encryptionAlgorithm = normalizeEncryptionAlgorithm(encryptionAlgorithm);
   $: encryptStrength = getPassphraseStrength(encryptPassphrase);
   $: scannabilityInput = [
     dataType,
     qrData,
     wifiSsid,
     wifiPass,
+    wifiSecurity,
     petName,
     microchipNum,
     ownerName,
@@ -799,63 +616,6 @@
     "#FF00FF", "#800000", "#808000", "#008000", "#800080", "#000080", "#FFA500"
   ];
 
-  const gradientPresets: GradientPreset[] = [
-    { name: "QR Studio Ultra", c1: "#21d4fd", c2: "#7b2ff7", c3: "#ff416c", c4: "#ffd166" },
-    { name: "Classic Black", c1: "#000000", c2: "#1f2933", c3: "#000000", c4: "#4b5563" },
-    { name: "Ocean Blue", c1: "#0f2027", c2: "#2c5364", c3: "#6dd5ed", c4: "#b8f3ff" },
-    { name: "Transgender Pride", c1: "#0077b6", c2: "#c2186a", c3: "#5a4fcf", c4: "#0077b6", s1: 0, s2: 25, s3: 50, s4: 75 },
-    { name: "Sunset Neon", c1: "#4b134f", c2: "#ff5f6d", c3: "#ffe082", c4: "#21d4fd" },
-    { name: "Cyber Purple", c1: "#1a0f3d", c2: "#7b2ff7", c3: "#00f2fe", c4: "#ff4ecd" },
-    { name: "Candy Pop", c1: "#ff4ecd", c2: "#ffd166", c3: "#5eead4", c4: "#7c3aed" },
-    {
-      name: "Rainbow Pride",
-      c1: "#d91463",
-      c2: "#ffd900",
-      c3: "#28c8d8",
-      c4: "#4b1598",
-      s1: 0,
-      s2: 36,
-      s3: 68,
-      s4: 100,
-      stops: [
-        { color: "#d91463", offset: 0 },
-        { color: "#e60000", offset: 16 },
-        { color: "#ff7a00", offset: 30 },
-        { color: "#ffd900", offset: 45 },
-        { color: "#69d338", offset: 58 },
-        { color: "#28c8d8", offset: 74 },
-        { color: "#4b1598", offset: 100 }
-      ]
-    },
-    { name: "Gold Luxe", c1: "#14110f", c2: "#8b5e3c", c3: "#e6a756", c4: "#fff0b3" },
-    { name: "Forest Mint", c1: "#0b3d2e", c2: "#11998e", c3: "#9be15d", c4: "#e4ffe8" },
-    { name: "Bisexual Pride", c1: "#d60270", c2: "#9b4f96", c3: "#0038a8" },
-    { name: "Sunset", c1: "#4b134f", c2: "#ff5f6d", c3: "#ffe082" },
-    { name: "Ocean", c1: "#0f2027", c2: "#2c5364", c3: "#6dd5ed" },
-    { name: "Non-binary Pride", c1: "#7a6500", c2: "#007c89", c3: "#8a2be2", c4: "#1f1b2e" },
-    { name: "Forest", c1: "#0b3d2e", c2: "#11998e", c3: "#9be15d" },
-    { name: "Cyber", c1: "#1a0f3d", c2: "#7b2ff7", c3: "#00f2fe" },
-    { name: "Coffee", c1: "#1f130f", c2: "#6f4e37", c3: "#c7905b" },
-    { name: "Pansexual Pride", c1: "#c0006b", c2: "#8a6b00", c3: "#0077b6" },
-    { name: "Lava", c1: "#3b0a0a", c2: "#ff416c", c3: "#ffb347" },
-    { name: "Midnight", c1: "#0b1020", c2: "#232526", c3: "#6a82fb" },
-    { name: "Inclusive Pride", c1: "#004dff", c2: "#8b00a8", c3: "#7a6500", c4: "#d00000" },
-    { name: "Berry", c1: "#2b0f54", c2: "#8e2de2", c3: "#ff4ecd" },
-    { name: "Obsidian Rose", c1: "#0f0c29", c2: "#302b63", c3: "#ff416c" },
-    { name: "Lesbian Pride", c1: "#c43a00", c2: "#a24a00", c3: "#c2186a", c4: "#8f1d72" },
-    { name: "Velvet Night", c1: "#1a1a2e", c2: "#16213e", c3: "#0f3460" },
-    { name: "Deep Wine", c1: "#2b0f1c", c2: "#5a1e36", c3: "#a83279" },
-    { name: "Silk Blue", c1: "#1f2a38", c2: "#2c3e50", c3: "#4ca1af" },
-    { name: "Asexual Pride", c1: "#050505", c2: "#6f5bd6", c3: "#2b2d42", c4: "#8b00c9" },
-    { name: "Muted Gold", c1: "#232526", c2: "#6f625d", c3: "#b79891" },
-    { name: "Ash Fade", c1: "#1f1c2c", c2: "#4a445f", c3: "#928dab" },
-    { name: "Neon Pulse", c1: "#0f2027", c2: "#2c5364", c3: "#00f2fe" },
-    { name: "Ultraviolet", c1: "#240b36", c2: "#6a1b75", c3: "#c31432" },
-    { name: "Digital Aurora", c1: "#141e30", c2: "#243b55", c3: "#00c6ff" },
-    { name: "Burnt Amber", c1: "#2c1b0f", c2: "#8b5e3c", c3: "#e6a756" },
-    { name: "Graphite", c1: "#101214", c2: "#232526", c3: "#414345" },
-    { name: "Steel Fade", c1: "#1f2731", c2: "#485563", c3: "#7d8fa1" }
-  ];
   const walletStorageKey = "qr-studio-ultra.wallets";
 
   function setScannerMode(active: boolean) {
@@ -875,10 +635,19 @@
   const scannerFormats = [
     Format.QRCode,      // QR codes (main functionality)
     Format.Code128,     // Code 128 barcodes
+    Format.Code39,
+    Format.Code93,
     Format.EAN13,       // EAN-13 (includes ISBN)
     Format.EAN8,        // EAN-8
     Format.UPC_A,       // UPC-A
-    Format.UPC_E        // UPC-E
+    Format.UPC_E,       // UPC-E
+    Format.Codabar,
+    Format.ITF,
+    Format.Aztec,
+    Format.DataMatrix,
+    Format.PDF417,
+    Format.GS1DataBar,
+    Format.GS1DataBarExpanded
   ];
 
   onMount(() => {
@@ -1788,7 +1557,7 @@
 
   function getStyleTemplateSnapshot(options: { includeBatch?: boolean } = {}) {
     const snapshot: Record<string, any> = {
-      dataType, qrData, wifiSsid, wifiPass,
+      dataType, qrData, wifiSsid, wifiPass, wifiSecurity,
       petName, microchipNum, ownerName, ownerPhone, ownerAddr,
       vCardFirst, vCardLast, vCardOrg, vCardPhone, vCardEmail,
       emailTo, emailSub, emailBody, smsPhone, smsMsg, phoneNum, geoLat, geoLng,
@@ -1835,6 +1604,7 @@
     qrData = settings.qrData ?? qrData;
     wifiSsid = settings.wifiSsid ?? wifiSsid;
     wifiPass = settings.wifiPass ?? wifiPass;
+    wifiSecurity = settings.wifiSecurity ?? wifiSecurity;
     petName = settings.petName ?? petName;
     microchipNum = settings.microchipNum ?? microchipNum;
     ownerName = settings.ownerName ?? ownerName;
@@ -1920,7 +1690,7 @@
     customGlowColor = settings.customGlowColor ?? customGlowColor;
     transparentFrameBg = settings.transparentFrameBg ?? transparentFrameBg;
     centerOverlayMode = settings.centerOverlayMode ?? centerOverlayMode;
-    centerOverlayStyle = settings.centerOverlayStyle ?? centerOverlayStyle;
+    centerOverlayStyle = normalizeRingStyle(settings.centerOverlayStyle ?? centerOverlayStyle);
     centerOverlayColor = settings.centerOverlayColor ?? centerOverlayColor;
     centerOverlayColor2 = settings.centerOverlayColor2 ?? centerOverlayColor2;
     centerOverlayColor3 = settings.centerOverlayColor3 ?? centerOverlayColor3;
@@ -3770,7 +3540,7 @@
       c.lineWidth = baseLine * 0.4;
       drawShapePathRect(c, shape, cx, cy, width, height); c.stroke();
       drawShapePathRect(c, shape, cx, cy, width - baseLine * 1.5, height - baseLine * 1.5); c.stroke();
-    } else if ((style as string) === "neon") {
+    } else if ((style as string) === "neon" || style === "neon_glow") {
       c.shadowBlur = baseLine * 2;
       c.shadowColor = color;
       c.lineWidth = baseLine;
@@ -4285,7 +4055,13 @@
   function buildFinalQrData() {
     let finalData = qrData;
     if (dataType === "WiFi") {
-      finalData = `WIFI:S:${wifiSsid};T:WPA;P:${wifiPass};;`;
+      const _wifiDef = wifiSecurityTypes.find(t => t.id === wifiSecurity);
+      const _wifiTag = _wifiDef?.wifiTag ?? "WPA";
+      if (_wifiDef?.requiresPassword === false) {
+        finalData = `WIFI:T:${_wifiTag};S:${wifiSsid};;`;
+      } else {
+        finalData = `WIFI:T:${_wifiTag};S:${wifiSsid};P:${wifiPass};;`;
+      }
     } else if (dataType === "DogTag") {
       finalData = `PET:${petName}\nCHIP:${microchipNum}\nOWNER:${ownerName}\nTEL:${ownerPhone}\nADDR:${ownerAddr}`;
     } else if (dataType === "vCard") {
@@ -4311,9 +4087,8 @@
       };
       finalData = `BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nSUMMARY:${eventTitle}\nDTSTART:${cleanDate(eventStart)}\nDTEND:${cleanDate(eventEnd)}\nLOCATION:${eventLoc}\nEND:VEVENT\nEND:VCALENDAR`;
     } else if (dataType === "Social") {
-      if (socialPlatform === "Facebook") finalData = `https://facebook.com/${socialUser}`;
-      else if (socialPlatform === "Instagram") finalData = `https://instagram.com/${socialUser}`;
-      else if (socialPlatform === "Twitter") finalData = `https://twitter.com/${socialUser}`;
+      const _socialDef = implementedSocialPlatforms.find(p => p.id === socialPlatform);
+      if (_socialDef) finalData = _socialDef.urlTemplate.replace('{username}', socialUser);
     } else if (dataType === "LinkedIn") {
       finalData = `https://linkedin.com/in/${linkedinUser}`;
     } else if (dataType === "YouTube") {
@@ -4857,7 +4632,7 @@
                   value={aiMagicPrompt}
                 >
                   <option value="" disabled selected={!aiMagicPrompt}>{aiCategorySelectLabel(aiCategory)}</option>
-                  {#each aiExamples[aiCategory] as example}
+                  {#each AI_MAGIC_EXAMPLES[aiCategory] as example}
                     <option value={example.value}>{example.label}</option>
                   {/each}
                 </select>
@@ -4900,23 +4675,9 @@
           {/if}
 
         <select bind:value={dataType}>
-          <option value="URL">Standard Link (URL)</option>
-          <option value="Text">Plain Text</option>
-          <option value="WiFi">WiFi Network</option>
-          <option value="vCard">Contact Card (vCard)</option>
-          <option value="Email">Send Email</option>
-          <option value="SMS">Send SMS</option>
-          <option value="Phone">Phone Call</option>
-          <option value="Geo">Location (Coordinates)</option>
-          <option value="DogTag">Dog Tag (Irish Law)</option>
-          <option value="WhatsApp">WhatsApp Message</option>
-          <option value="Crypto">Crypto Wallet Address</option>
-          <option value="Event">Calendar Event (iCal)</option>
-          <option value="Social">Social Profile</option>
-          <option value="LinkedIn">LinkedIn Profile</option>
-          <option value="YouTube">YouTube Channel</option>
-          <option value="TikTok">TikTok Handle</option>
-          <option value="Zoom">Zoom Meeting</option>
+          {#each implementedQrContentTypes as type}
+            <option value={type.id}>{type.label}</option>
+          {/each}
         </select>
 
         {#if dataType === "URL"}
@@ -4925,7 +4686,14 @@
           <textarea bind:value={qrData} placeholder="Type or paste your text here..." rows="3" class="text-area"></textarea>
         {:else if dataType === "WiFi"}
           <input type="text" bind:value={wifiSsid} placeholder="Network Name (SSID)" />
-          <input type="password" bind:value={wifiPass} placeholder="Password" />
+          <select bind:value={wifiSecurity} class="outline-select">
+            {#each wifiSecurityTypes as sec}
+              <option value={sec.id}>{sec.label}</option>
+            {/each}
+          </select>
+          {#if wifiSecurityTypes.find(t => t.id === wifiSecurity)?.requiresPassword !== false}
+            <input type="password" bind:value={wifiPass} placeholder="Password" />
+          {/if}
         {:else if dataType === "vCard"}
           <div class="row split">
             <input type="text" bind:value={vCardFirst} placeholder="First Name" />
@@ -4961,11 +4729,9 @@
           <input type="text" bind:value={walletName} placeholder="Wallet Profile Name" />
           <div class="row split wallet-row">
             <select bind:value={cryptoType} class="outline-select">
-              <option value="bitcoin">Bitcoin (BTC)</option>
-              <option value="ethereum">Ethereum (ETH)</option>
-              <option value="litecoin">Litecoin (LTC)</option>
-              <option value="dogecoin">Dogecoin (DOGE)</option>
-              <option value="solana">Solana (SOL)</option>
+              {#each implementedCryptoNetworks as net}
+                <option value={net.id}>{net.label}</option>
+              {/each}
             </select>
             <input type="text" bind:value={cryptoAddr} placeholder="Wallet Address" />
           </div>
@@ -5005,9 +4771,9 @@
         {:else if dataType === "Social"}
           <div class="row split">
             <select bind:value={socialPlatform} class="outline-select">
-              <option value="Facebook">Facebook</option>
-              <option value="Instagram">Instagram</option>
-              <option value="Twitter">Twitter (X)</option>
+              {#each implementedSocialPlatforms as p}
+                <option value={p.id}>{p.label}</option>
+              {/each}
             </select>
             <input type="text" bind:value={socialUser} placeholder="Username / Handle" />
           </div>
@@ -5032,9 +4798,9 @@
         
         <div class="desktop-action-row">
           <select bind:value={saveFormat} class="save-format-select">
-            <option value="png">PNG</option>
-            <option value="jpg">JPG</option>
-            <option value="svg">SVG</option>
+            {#each implementedExportFormats as format}
+              <option value={format.id}>{format.label}</option>
+            {/each}
           </select>
           <button class="save-btn" on:click={saveImage} disabled={!qrImagePng}>
             {isNativeMobileDevice() ? "SAVE TO GALLERY" : "SAVE IMAGE"}
@@ -5224,23 +4990,14 @@
             <span style={`width: ${encryptStrength.percent}%`}></span>
             <strong>{encryptStrength.label}</strong>
           </div>
-          <div class="algorithm-toggle" role="group" aria-label="Encryption algorithm">
-            <button
-              class:active={encryptionAlgorithm === "chacha20-poly1305"}
-              type="button"
-              on:click={() => encryptionAlgorithm = "chacha20-poly1305"}
-            >
-              ChaCha20
-            </button>
-            <button
-              class:active={encryptionAlgorithm === "aes-256-gcm"}
-              type="button"
-              on:click={() => encryptionAlgorithm = "aes-256-gcm"}
-            >
-              AES-256-GCM
-            </button>
-            <button class="help-dot algorithm-help" type="button" title="Both modes are standard authenticated encryption. AES-256-GCM is widely accelerated on many CPUs; ChaCha20-Poly1305 is a strong default on mobile and general devices.">?</button>
-          </div>
+          <label class="select-field full-width encryption-algorithm-field">Encryption Algorithm
+            <select bind:value={encryptionAlgorithm}>
+              {#each implementedEncryptionAlgorithms as algorithm}
+                <option value={algorithm.id}>{algorithm.label}</option>
+              {/each}
+            </select>
+          </label>
+          <p class="sub-note encryption-helper">Both options use authenticated encryption. ChaCha20-Poly1305 is the recommended default.</p>
           <button class="wallet-btn crypto-action-btn" type="button" disabled={cryptoBusy} on:click={encryptPlaintextForQr}>
             ENCRYPT & GENERATE QR
           </button>
@@ -5395,14 +5152,9 @@
             <div class="row split mt-10">
               <label class="select-field full-width">Inner Ring Style
                 <select bind:value={centerOverlayStyle} disabled={!logoBase64}>
-                  <option value="solid">Solid Ring</option>
-                  <option value="double">Double Ring</option>
-                  <option value="dotted">Dotted Ring</option>
-                  <option value="dashed">Dashed Ring</option>
-                  <option value="rounded">Rounded Ring</option>
-                  <option value="diamond">Diamond Ring</option>
-                  <option value="gradient">Gradient Ring</option>
-                  <option value="neon">Neon Glow Ring</option>
+                  {#each centerOverlayRingStyles as style}
+                    <option value={style.id}>{style.label}</option>
+                  {/each}
                 </select>
               </label>
             </div>
@@ -5454,9 +5206,9 @@
         <div class="row split mb-10">
           <label class="select-field full-width">Outer Shape
             <select bind:value={bgShape} class="outline-select">
-              <option value="square">Square</option>
-              <option value="circle">Round Sticker</option>
-              <option value="rounded">Rounded Square</option>
+              {#each BACKGROUND_SHAPES as s}
+                <option value={s.id}>{s.label}</option>
+              {/each}
             </select>
           </label>
         </div>
@@ -5464,15 +5216,16 @@
         <div class="row split">
           <label class="select-field">Inner Block Style
             <select bind:value={mainShape}>
-              <option value="square">Square Blocks</option>
-              <option value="circle">Dots (Circles)</option>
-              <option value="rounded">Rounded Blocks</option>
+              {#each MODULE_SHAPES as s}
+                <option value={s.id}>{s.label}</option>
+              {/each}
             </select>
           </label>
           <label class="select-field">Fill Mode
             <select bind:value={fillType}>
-              <option value="Solid">Solid Color</option>
-              <option value="Linear">Gradient</option>
+              {#each FILL_TYPES as ft}
+                <option value={ft.id}>{ft.label}</option>
+              {/each}
             </select>
           </label>
         </div>
@@ -5574,9 +5327,9 @@
         <legend>3. Finder Patterns (Eyes)</legend>
         <label class="select-field full-width">Eye Style
           <select bind:value={eyeShape}>
-            <option value="square">Square Eyes</option>
-            <option value="circle">Circular Eyes</option>
-            <option value="rounded">Rounded Eyes</option>
+            {#each EYE_SHAPES as s}
+              <option value={s.id}>{s.label}</option>
+            {/each}
           </select>
         </label>
         <div class="row split color-row mt-10">
@@ -7505,36 +7258,12 @@
   .strength-meter.weak span { background: #a83c3c; }
   .strength-meter.good span { background: #b8892f; }
   .strength-meter.strong span { background: #168a64; }
-  .algorithm-toggle {
-    display: grid;
-    grid-template-columns: 1fr 1fr auto;
-    gap: 6px;
-    padding: 4px;
-    background: #0d1117;
-    border: 1px solid #263848;
-    border-radius: 8px;
+  .encryption-algorithm-field {
+    margin-top: 10px;
   }
-  .algorithm-toggle button {
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: #9fb6c8;
-    padding: 10px 8px;
-    font-weight: 900;
-    cursor: pointer;
-    opacity: 0.62;
-  }
-  .algorithm-toggle button.active {
-    background: var(--primary-gradient-shadow);
-    color: #ffffff;
-    opacity: 1;
-  }
-  .algorithm-toggle .algorithm-help {
-    width: 34px;
-    height: auto;
-    border-radius: 6px;
-    padding: 0;
-    opacity: 1;
+  .encryption-helper {
+    margin-top: 6px;
+    margin-bottom: 10px;
   }
   .crypto-action-btn { width: 100%; background: var(--primary-gradient-shadow); border-color: transparent; }
   .crypto-action-btn:disabled { opacity: 0.55; cursor: not-allowed; }

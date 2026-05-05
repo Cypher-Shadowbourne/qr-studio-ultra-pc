@@ -19,6 +19,8 @@ tauri-plugin-barcode-scanner = "2.0"
 fast_qr = { version = "0.13", features = ["image"] }
 qr-code-styling = "0.1"
 image = "0.25"
+rqrr = "0.10"
+zedbar = { version = "0.2", default-features = false, features = ["qrcode", "ean", "code128", "code39", "code93", "codabar", "databar", "i25"] }
 base64 = "0.22"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

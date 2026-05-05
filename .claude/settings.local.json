@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\pbess\\\\Desktop\\\\qr-studio-ultra-pc\" -Recurse -Filter \"*.ts\" -o ErrorAction SilentlyContinue)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Bash(npm run *)",
+      "Bash(node -e \"const p=require\\('./package.json'\\); console.log\\(JSON.stringify\\(Object.keys\\(p.scripts\\)\\)\\)\")",
+      "Bash(node -e \"const fs=require\\('fs'\\); const c=fs.readFileSync\\('src/routes/+page.svelte','utf8'\\); const checks=[['aiExamples \\(raw const\\)', /const aiExamples/.test\\(c\\)],['aiCategories \\(raw const\\)', /const aiCategories = \\\\[/.test\\(c\\)],['aiCategoryIcons \\(raw object\\)', /const aiCategoryIcons: Record.*\\\\{[\\\\s\\\\S]{0,20}Artistic/.test\\(c\\)],['AI_MAGIC_EXAMPLES import', /AI_MAGIC_EXAMPLES/.test\\(c\\)],['AI_MAGIC_CATEGORIES import', /AI_MAGIC_CATEGORIES/.test\\(c\\)],['BACKGROUND_SHAPES import', /BACKGROUND_SHAPES/.test\\(c\\)],['implementedCryptoNetworks import', /implementedCryptoNetworks/.test\\(c\\)],['implementedSocialPlatforms import', /implementedSocialPlatforms/.test\\(c\\)],['urlTemplate in builder', /urlTemplate/.test\\(c\\)],['hardcoded bitcoin option', /<option value=\\\\\"bitcoin\\\\\">/.test\\(c\\)],['hardcoded Facebook option', /<option value=\\\\\"Facebook\\\\\">Facebook</.test\\(c\\)],['hardcoded Square eye option', /<option value=\\\\\"square\\\\\">Square Eyes/.test\\(c\\)]]; checks.forEach\\(\\([name, found]\\) => console.log\\(\\(found?'PRESENT':'ABSENT'\\) + ': ' + name\\)\\);\")"
+    ]
+  }
+}
