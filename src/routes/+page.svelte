@@ -8,7 +8,7 @@
   import Settings from "./Settings.svelte";
   import ScanHubModal from "$lib/scanner/ScanHubModal.svelte";
   import type { ScanResult } from "$lib/scanner/types";
-  import { implementedExportFormats } from "$lib/data/exportFormats";
+  import { exportFormats } from "$lib/data/exportFormats";
   import { gradientPresets, type GradientPreset, type GradientStop } from "$lib/data/gradientPresets";
   import { implementedQrContentTypes } from "$lib/data/qrContentTypes";
   import {
@@ -4798,8 +4798,10 @@
         
         <div class="desktop-action-row">
           <select bind:value={saveFormat} class="save-format-select">
-            {#each implementedExportFormats as format}
-              <option value={format.id}>{format.label}</option>
+            {#each exportFormats as format}
+              <option value={format.id} disabled={!format.implemented}>
+                {format.label}{format.implemented ? "" : " (Coming soon)"}
+              </option>
             {/each}
           </select>
           <button class="save-btn" on:click={saveImage} disabled={!qrImagePng}>
@@ -5129,6 +5131,7 @@
             <button class="mini-action" type="button" on:click={() => quickSave("png")}>Download PNG</button>
             <button class="mini-action" type="button" on:click={() => quickSave("svg")}>Download SVG</button>
             <button class="mini-action" type="button" on:click={copySvg}>Copy SVG</button>
+            <button class="mini-action" type="button" disabled title="Coming soon">Download PDF</button>
           </div>
         </div>
       {/if}

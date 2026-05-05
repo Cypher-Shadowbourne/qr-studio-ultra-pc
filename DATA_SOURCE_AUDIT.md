@@ -195,6 +195,8 @@ All 18 presets correctly reference ring style IDs from `ringStyles.ts` and glow 
 
 **Gap in Rust backend (`src-tauri/src/lib.rs`):** The `save_to_device` command only handles `jpg`/`jpeg`/`svg`/`png`. The remaining formats will need Rust-side handlers when implemented.
 
+**FIXED (2026-05-05):** User-facing export dropdowns in `+page.svelte` now show all formats but disable those marked `implemented: false` with a "Coming soon" label. This ensures UI consistency and prevents accidental calls to unimplemented backend handlers. Quick export row also reflects this state.
+
 ---
 
 ### 1.9 `src/lib/data/printPresets.ts`
