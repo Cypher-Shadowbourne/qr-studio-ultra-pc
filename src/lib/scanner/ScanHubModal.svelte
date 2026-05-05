@@ -723,18 +723,18 @@ Try Preview to inspect the scanned image.`;
   }
 </script>
 
-<div class="modal-overlay" on:click|self={() => dispatch('close')} transition:fade={{ duration: 150 }}>
-  <div class="scan-hub-modal" transition:scale={{ duration: 200, start: 0.95 }}>
+<div class="modal-overlay" on:click|self={() => dispatch('close')} on:keydown={(e) => e.key === 'Escape' && dispatch('close')} role="button" tabindex="-1" transition:fade={{ duration: 150 }}>
+  <div class="scan-hub-modal" transition:scale={{ duration: 200, start: 0.95 }} role="dialog" aria-modal="true" aria-label="Scan QR / Barcode">
     <div class="modal-header">
       <div class="header-main">
         <h3>Scan QR / Barcode</h3>
-        <button class="close-icon-btn" on:click={() => dispatch('close')}>&times;</button>
+        <button class="close-icon-btn" type="button" on:click={() => dispatch('close')} aria-label="Close">&times;</button>
       </div>
       
-      <div class="tab-bar">
-        <button class="tab-btn" class:active={activeTab === 'camera'} on:click={() => switchTab('camera')}>Camera</button>
-        <button class="tab-btn" class:active={activeTab === 'file'} on:click={() => switchTab('file')}>Image File</button>
-        <button class="tab-btn" class:active={activeTab === 'scanner'} on:click={() => switchTab('scanner')}>Scanner Device</button>
+      <div class="tab-bar" role="tablist" aria-label="Scanner sources">
+        <button class="tab-btn" class:active={activeTab === 'camera'} type="button" on:click={() => switchTab('camera')} role="tab" aria-selected={activeTab === 'camera'}>Camera</button>
+        <button class="tab-btn" class:active={activeTab === 'file'} type="button" on:click={() => switchTab('file')} role="tab" aria-selected={activeTab === 'file'}>Image File</button>
+        <button class="tab-btn" class:active={activeTab === 'scanner'} type="button" on:click={() => switchTab('scanner')} role="tab" aria-selected={activeTab === 'scanner'}>Scanner Device</button>
       </div>
     </div>
 
@@ -783,12 +783,12 @@ Try Preview to inspect the scanned image.`;
           {/if}
 
           <div class="result-actions-grid">
-            <button class="action-btn primary" on:click={() => useAsData(res.text)}>Use as QR Data</button>
-            <button class="action-btn" class:emphasize={looksEncryptedPayload(res.text)} on:click={() => sendToDecrypt(res.text)}>Send to Decrypt</button>
-            <button class="action-btn" on:click={() => copyResult(res.text)}>Copy Result</button>
-            <button class="action-btn" on:click={saveToHistoryAction}>Save to History</button>
-            <button class="action-btn secondary" on:click={scanAgain}>Scan Again</button>
-            <button class="action-btn secondary" on:click={() => dispatch('close')}>Close</button>
+            <button class="action-btn primary" type="button" on:click={() => useAsData(res.text)}>Use as QR Data</button>
+            <button class="action-btn" class:emphasize={looksEncryptedPayload(res.text)} type="button" on:click={() => sendToDecrypt(res.text)}>Send to Decrypt</button>
+            <button class="action-btn" type="button" on:click={() => copyResult(res.text)}>Copy Result</button>
+            <button class="action-btn" type="button" on:click={saveToHistoryAction}>Save to History</button>
+            <button class="action-btn secondary" type="button" on:click={scanAgain}>Scan Again</button>
+            <button class="action-btn secondary" type="button" on:click={() => dispatch('close')}>Close</button>
           </div>
         </div>
       {:else}
@@ -809,8 +809,8 @@ Try Preview to inspect the scanned image.`;
             
             <div class="camera-controls">
               <div class="config-row">
-                <label>Select Camera</label>
-                <select bind:value={selectedCameraId} on:change={startScanning} disabled={cameras.length <= 1}>
+                <label for="camera-select">Select Camera</label>
+                <select id="camera-select" bind:value={selectedCameraId} on:change={startScanning} disabled={cameras.length <= 1}>
                   {#each cameras as camera}
                     <option value={camera.deviceId}>{camera.label || `Camera ${camera.deviceId}`}</option>
                   {/each}
@@ -824,22 +824,24 @@ Try Preview to inspect the scanned image.`;
         {:else if activeTab === 'file'}
           <div class="file-container">
             {#if !selectedFile}
-              <label class="file-dropzone">
-                <input type="file" accept="image/*" on:change={handleFileChange} />
-                <div class="dropzone-content">
-                  <span class="upload-icon">📁</span>
-                  <strong>Select an image file</strong>
-                  <p>PNG, JPG, WEBP, BMP</p>
-                </div>
-              </label>
+              <div class="file-dropzone-wrapper">
+                <label class="file-dropzone">
+                  <input type="file" accept="image/*" on:change={handleFileChange} />
+                  <div class="dropzone-content">
+                    <span class="upload-icon" aria-hidden="true">📁</span>
+                    <strong>Select an image file</strong>
+                    <p>PNG, JPG, WEBP, BMP</p>
+                  </div>
+                </label>
+              </div>
             {:else}
               <div class="file-preview-area">
                 {#if filePreviewUrl}
-                  <img src={filePreviewUrl} alt="Preview" class="image-preview" />
+                  <img src={filePreviewUrl} alt="File preview" class="image-preview" />
                 {/if}
                 {#if scanError}
                   <div class="error-msg">{scanError}</div>
-                  <button class="retry-btn" on:click={scanAgain}>Try another file</button>
+                  <button class="retry-btn" type="button" on:click={scanAgain}>Try another file</button>
                 {/if}
               </div>
             {/if}
@@ -848,9 +850,9 @@ Try Preview to inspect the scanned image.`;
           <div class="scanner-container">
             <div class="scanner-config">
               <div class="config-row">
-                <label>Device</label>
+                <label for="scanner-device-select">Device</label>
                 <div class="input-with-action">
-                  <select bind:value={selectedDeviceId} disabled={scannerLoading} on:change={handleDeviceChange}>
+                  <select id="scanner-device-select" bind:value={selectedDeviceId} disabled={scannerLoading} on:change={handleDeviceChange}>
                     {#if scannerDevices.length === 0}
                       <option value="">No scanners found</option>
                     {:else}
@@ -859,7 +861,7 @@ Try Preview to inspect the scanned image.`;
                       {/each}
                     {/if}
                   </select>
-                  <button class="refresh-btn" on:click={refreshScannerDevices} disabled={scannerLoading} title="Refresh Devices">↻</button>
+                  <button class="refresh-btn" type="button" on:click={refreshScannerDevices} disabled={scannerLoading} title="Refresh Devices" aria-label="Refresh Devices">↻</button>
                 </div>
               </div>
 
@@ -880,24 +882,24 @@ Try Preview to inspect the scanned image.`;
 
               <div class="config-grid">
                 <div class="config-row">
-                  <label>Source</label>
-                  <select bind:value={scannerOptions.source} disabled={scannerLoading || scannerDevices.length === 0}>
+                  <label for="scanner-source-select">Source</label>
+                  <select id="scanner-source-select" bind:value={scannerOptions.source} disabled={scannerLoading || scannerDevices.length === 0}>
                     {#each scannerSources as source}
                       <option value={source.id}>{source.label}</option>
                     {/each}
                   </select>
                 </div>
                 <div class="config-row">
-                  <label>Resolution</label>
-                  <select bind:value={scannerOptions.resolution} disabled={scannerLoading || scannerDevices.length === 0}>
+                  <label for="scanner-resolution-select">Resolution</label>
+                  <select id="scanner-resolution-select" bind:value={scannerOptions.resolution} disabled={scannerLoading || scannerDevices.length === 0}>
                     {#each scannerResolutions as resolution}
                       <option value={resolution}>{resolution} DPI</option>
                     {/each}
                   </select>
                 </div>
                 <div class="config-row">
-                  <label>Color Mode</label>
-                  <select bind:value={scannerOptions.colorMode} disabled={scannerLoading || scannerDevices.length === 0}>
+                  <label for="scanner-color-select">Color Mode</label>
+                  <select id="scanner-color-select" bind:value={scannerOptions.colorMode} disabled={scannerLoading || scannerDevices.length === 0}>
                     {#each scannerColorModes as mode}
                       <option value={mode.id}>{mode.label}</option>
                     {/each}
@@ -935,22 +937,22 @@ Try Preview to inspect the scanned image.`;
                     </div>
                   {/if}
                   <div class="scanner-action-grid">
-                    <button class="action-btn primary" on:click={decodeScannedPage} disabled={scannerLoading}>Decode Page</button>
-                    <button class="action-btn" on:click={() => scanPreviewOpen = true} disabled={scannerLoading}>Preview</button>
-                    <button class="action-btn" on:click={saveCurrentScan} disabled={scannerLoading}>Save As</button>
-                    <button class="action-btn secondary" on:click={() => startDeviceScan(false, false)} disabled={!selectedDeviceId || scannerLoading}>Scan Again</button>
-                    <button class="action-btn secondary" on:click={() => startDeviceScan(true, false)} disabled={!selectedDeviceId || scannerLoading}>Scan + Decode</button>
+                    <button class="action-btn primary" type="button" on:click={decodeScannedPage} disabled={scannerLoading}>Decode Page</button>
+                    <button class="action-btn" type="button" on:click={() => scanPreviewOpen = true} disabled={scannerLoading}>Preview</button>
+                    <button class="action-btn" type="button" on:click={saveCurrentScan} disabled={scannerLoading}>Save As</button>
+                    <button class="action-btn secondary" type="button" on:click={() => startDeviceScan(false, false)} disabled={!selectedDeviceId || scannerLoading}>Scan Again</button>
+                    <button class="action-btn secondary" type="button" on:click={() => startDeviceScan(true, false)} disabled={!selectedDeviceId || scannerLoading}>Scan + Decode</button>
                   </div>
                 </div>
               {:else}
                 <div class="scanner-action-grid">
-                  <button class="scan-btn primary" on:click={() => startDeviceScan(false, false)} disabled={!selectedDeviceId || scannerLoading}>
+                  <button class="scan-btn primary" type="button" on:click={() => startDeviceScan(false, false)} disabled={!selectedDeviceId || scannerLoading}>
                     {scannerLoading ? 'Scanning...' : 'Scan Page'}
                   </button>
-                  <button class="scan-btn" on:click={() => startDeviceScan(true, false)} disabled={!selectedDeviceId || scannerLoading}>
+                  <button class="scan-btn" type="button" on:click={() => startDeviceScan(true, false)} disabled={!selectedDeviceId || scannerLoading}>
                     Scan + Decode
                   </button>
-                  <button class="scan-btn" on:click={() => startDeviceScan(false, true)} disabled={!selectedDeviceId || scannerLoading}>
+                  <button class="scan-btn" type="button" on:click={() => startDeviceScan(false, true)} disabled={!selectedDeviceId || scannerLoading}>
                     Scan to File
                   </button>
                 </div>
@@ -969,26 +971,26 @@ Try Preview to inspect the scanned image.`;
     </div>
 
     <div class="modal-footer">
-      <button class="cancel-btn" on:click={() => dispatch('close')}>Cancel</button>
+      <button class="cancel-btn" type="button" on:click={() => dispatch('close')}>Cancel</button>
     </div>
   </div>
 
   {#if scanPreviewOpen && scannedImageUrl}
-    <div class="scan-preview-backdrop" on:click|self={() => scanPreviewOpen = false} transition:fade={{ duration: 120 }}>
+    <div class="scan-preview-backdrop" on:click|self={() => scanPreviewOpen = false} on:keydown={(e) => e.key === 'Escape' && (scanPreviewOpen = false)} role="button" tabindex="-1" transition:fade={{ duration: 120 }}>
       <div class="scan-preview-dialog" role="dialog" aria-modal="true" aria-label="Scanned page preview">
         <div class="preview-header">
           <div>
             <h3>Scanned Page</h3>
             <p>{scannerOptions.resolution} DPI - {scannerOptions.colorMode}{scannedImageDimensions ? ` - ${scannedImageDimensions}` : ''}</p>
           </div>
-          <button class="close-icon-btn" on:click={() => scanPreviewOpen = false} type="button">&times;</button>
+          <button class="close-icon-btn" on:click={() => scanPreviewOpen = false} type="button" aria-label="Close">&times;</button>
         </div>
         <div class="preview-stage">
           <img src={scannedImageUrl} alt="Full scanned page preview" />
         </div>
         <div class="preview-actions">
-          <button class="action-btn primary" on:click={decodeScannedPage} disabled={scannerLoading}>Decode Page</button>
-          <button class="action-btn" on:click={saveCurrentScan} disabled={scannerLoading}>Save As</button>
+          <button class="action-btn primary" type="button" on:click={decodeScannedPage} disabled={scannerLoading}>Decode Page</button>
+          <button class="action-btn" type="button" on:click={saveCurrentScan} disabled={scannerLoading}>Save As</button>
           <button class="action-btn secondary" on:click={() => scanPreviewOpen = false} type="button">Close Preview</button>
         </div>
       </div>
@@ -1519,13 +1521,6 @@ Try Preview to inspect the scanned image.`;
     font-size: 0.85rem;
   }
 
-  .honest-status {
-    margin-top: 10px;
-    font-weight: 700;
-    color: #3b82f6;
-    text-align: center;
-    font-size: 0.9rem;
-  }
 
   .action-btn {
     padding: 8px;

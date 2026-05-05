@@ -4792,19 +4792,20 @@
       </fieldset>
 
       <div class="action-area create-output-actions section-card">
-        <button class="generate-btn primary-action" on:click={handleGenerateClick} disabled={loading}>
+        <button class="generate-btn primary-action" type="button" on:click={handleGenerateClick} disabled={loading}>
           {loading ? "PROCESSING..." : "GENERATE QR CODE"}
         </button>
         
         <div class="desktop-action-row">
-          <select bind:value={saveFormat} class="save-format-select">
+          <label for="save-format-select" class="visually-hidden">Export Format</label>
+          <select id="save-format-select" bind:value={saveFormat} class="save-format-select">
             {#each exportFormats as format}
               <option value={format.id} disabled={!format.implemented}>
                 {format.label}{format.implemented ? "" : " (Coming soon)"}
               </option>
             {/each}
           </select>
-          <button class="save-btn" on:click={saveImage} disabled={!qrImagePng}>
+          <button class="save-btn" type="button" on:click={saveImage} disabled={!qrImagePng}>
             {isNativeMobileDevice() ? "SAVE TO GALLERY" : "SAVE IMAGE"}
           </button>
         </div>
@@ -4817,7 +4818,7 @@
           />
         </div>
         <div class="desktop-action-row">
-          <button class="save-btn secondary-action" on:click={() => showPrintPreviewModal = true} disabled={!qrImagePng}>
+          <button class="save-btn secondary-action" type="button" on:click={() => showPrintPreviewModal = true} disabled={!qrImagePng}>
             PRINT CODE
           </button>
           <button class="save-btn secondary-action history-toggle-btn" type="button" on:click={() => showHistoryPanel = !showHistoryPanel}>
@@ -4830,6 +4831,8 @@
         {#if showSaveToast}
           <div 
             class={`save-toast ${saveToastTone}`}
+            role="status"
+            aria-live="polite"
             in:fly={{ y: 20, duration: 400, easing: backOut }}
             out:fade={{ duration: 300 }}
           >
@@ -4864,8 +4867,8 @@
                 </div>
                 {#if index === 0 && isNativeMobileDevice()}
                   <div class="recent-save-actions">
-                    <button class="mini-action" on:click={openSavedImage}>Open</button>
-                    <button class="mini-action" on:click={shareSavedImage}>Share</button>
+                    <button class="mini-action" type="button" on:click={openSavedImage}>Open</button>
+                    <button class="mini-action" type="button" on:click={shareSavedImage}>Share</button>
                   </div>
                 {/if}
               </div>
