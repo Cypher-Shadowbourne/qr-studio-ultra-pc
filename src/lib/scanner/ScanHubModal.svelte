@@ -185,18 +185,23 @@
   // --- SCANNER DEVICE LOGIC ---
   async function refreshScannerDevices() {
     scannerLoading = true;
+    scanStatus = 'Searching for scanners...';
     scanError = '';
     try {
       scannerDevices = await listScannerDevices();
       if (scannerDevices.length > 0) {
+        scanStatus = 'Scanner found';
         const preferredDevice = scannerDevices.find(d => d.driver === 'wia') ?? scannerDevices[0];
         if (!selectedDeviceId || !scannerDevices.find(d => d.id === selectedDeviceId)) {
           selectedDeviceId = preferredDevice.id;
           scannerOptions.driver = preferredDevice.driver || 'wia';
         }
+      } else {
+        scanStatus = '';
       }
     } catch (e: any) {
       scanError = "Failed to list scanners: " + e.toString();
+      scanStatus = '';
     } finally {
       scannerLoading = false;
     }
@@ -595,7 +600,7 @@ Try Preview to inspect the scanned image.`;
         imagePath: scannedImagePath,
         timestamp: Date.now()
       };
-      scanStatus = `Decoded with ${decoded.attempt}.`;
+      scanStatus = 'Decode complete';
     } catch (e: any) {
       scanError = e?.message || e?.toString() || 'Could not decode this scanned page.';
       scanStatus = '';
@@ -657,21 +662,23 @@ Try Preview to inspect the scanned image.`;
         outputPath = selectedPath;
       }
 
+      scanStatus = 'Scanning over network...';
       const imagePath = await scanFromDevice({
         ...scannerOptions,
         deviceId: selectedDeviceId
       }, outputPath);
       await setScannedImage(imagePath);
       scanError = '';
-      scanStatus = saveFirst ? 'Scanned image saved.' : 'Page scanned.';
+      scanStatus = saveFirst ? 'Scan complete' : 'Scan complete';
       if (decodeAfter) {
         await decodeScannedPage();
       }
     } catch (e: any) {
-      scanError = e.toString();
+      scanError = "The scanner was found but the scan failed. For Wi-Fi scanners, check that Epson Scan 2 or Windows Scan can scan from this device first.";
+      console.error('Scan error:', e);
+      scanStatus = '';
     } finally {
       scannerLoading = false;
-      if (scanStatus === 'Connecting to scanner...') scanStatus = '';
     }
   }
 
@@ -868,15 +875,7 @@ Try Preview to inspect the scanned image.`;
               {#if scannerDevices.length === 0 && !scannerLoading}
                 <div class="diagnostic-box">
                   <h4>No scanner device was found by QR Studio Ultra</h4>
-                  <p>Windows can see your scanner through WIA, so QR Studio Ultra will try the Windows-native scanner path first and TWAIN after that.</p>
-                  <strong>Try:</strong>
-                  <ul>
-                    <li>Click <strong>Refresh Devices</strong>.</li>
-                    <li>Make sure <strong>Epson Scan 2</strong> is closed.</li>
-                    <li>Make sure the scanner is not busy.</li>
-                    <li>Restart the <strong>Windows Image Acquisition</strong> service if Windows scanner access fails.</li>
-                    <li>Install full Epson scanner driver if only print driver is installed.</li>
-                  </ul>
+                  <p>Windows may see the printer, but QR Studio Ultra can only use the scanner if Epson Scan 2, Windows Scan, WIA, or TWAIN exposes the scanner device.</p>
                 </div>
               {/if}
 
@@ -1497,18 +1496,8 @@ Try Preview to inspect the scanned image.`;
 
   .diagnostic-box p {
     font-size: 0.85rem;
-    margin: 0 0 10px 0;
-    line-height: 1.4;
-  }
-
-  .diagnostic-box ul {
     margin: 0;
-    padding-left: 20px;
-    font-size: 0.85rem;
-  }
-
-  .diagnostic-box li {
-    margin-bottom: 4px;
+    line-height: 1.4;
   }
 
   .retry-btn {

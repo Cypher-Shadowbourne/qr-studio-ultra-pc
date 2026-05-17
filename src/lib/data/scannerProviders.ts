@@ -12,8 +12,8 @@ export type ScannerProvider = {
 };
 
 export const scannerProviders: ScannerProvider[] = [
-  { id: 'wia', label: 'Windows WIA Scanner', platform: 'windows', priority: 1, canListDevices: true, canScan: true, canBatch: false, status: 'detected', implementationStatus: 'implemented', notes: 'Primary Windows route for this Epson WF-3720 machine.' },
-  { id: 'twain', label: 'TWAIN Scanner', platform: 'windows', priority: 2, canListDevices: true, canScan: true, canBatch: true, status: 'detected', implementationStatus: 'partial', notes: 'Fallback path detected at C:\\Windows\\twain_32\\escndv; NAPS2 SDK is a strong long-term bridge.' },
+  { id: 'wia', label: 'Windows (WIA) network/Wi-Fi scanner', platform: 'windows', priority: 1, canListDevices: true, canScan: true, canBatch: false, status: 'detected', implementationStatus: 'implemented', notes: 'Primary Windows route for scanner devices exposed via WIA.' },
+  { id: 'twain', label: 'TWAIN network/Wi-Fi scanner', platform: 'windows', priority: 2, canListDevices: true, canScan: true, canBatch: true, status: 'detected', implementationStatus: 'partial', notes: 'Fallback path for scanner devices exposed via TWAIN.' },
   { id: 'escl', label: 'eSCL Network Scanner', platform: 'all', priority: 3, canListDevices: true, canScan: true, canBatch: true, status: 'planned', implementationStatus: 'planned', notes: 'Network scanner protocol for AirScan-compatible devices.' },
   { id: 'camera', label: 'Camera', platform: 'all', priority: 4, canListDevices: true, canScan: true, canBatch: false, status: 'available', implementationStatus: 'implemented', notes: 'Browser/OS camera barcode scanning.' },
   { id: 'file', label: 'Image File', platform: 'all', priority: 5, canListDevices: false, canScan: true, canBatch: false, status: 'available', implementationStatus: 'implemented', notes: 'Decode saved images without physical hardware.' },

@@ -5,7 +5,9 @@
   import { convertFileSrc, invoke } from "@tauri-apps/api/core";
   import { settingsStore } from "$lib/settingsStore.svelte";
   import { generateAiMagicDesign, getProviderLabel } from "$lib/aiService";
+  import { createDynamicQrRecord } from "$lib/dynamic-qr/client";
   import Settings from "./Settings.svelte";
+  import DynamicQrSection from "$lib/components/DynamicQrSection.svelte";
   import ScanHubModal from "$lib/scanner/ScanHubModal.svelte";
   import RareQrOptionsPanel from "$lib/components/RareQrOptionsPanel.svelte";
   import QrQualityReportComp from "$lib/components/QrQualityReport.svelte";
@@ -153,7 +155,7 @@
   let aiMagicLastCenterImagePrompt = "";
   let aiMagicActiveProvider = settingsStore.preferredAiProvider;
   let showAiMagic = false;
-  let currentView = "studio"; // "studio" or "settings"
+  let currentView = "studio"; // "studio", "settings", or "dynamic-qr"
   let aiCategory = "Artistic";
   const aiCategories = AI_MAGIC_CATEGORIES.map(c => c.id);
   const aiCategoryIcons: Record<string, string> = Object.fromEntries(AI_MAGIC_CATEGORIES.map(c => [c.id, c.icon]));
@@ -617,6 +619,11 @@
   let qrImageJpg = "";
   let saveFormat = "png"; 
   let loading = false;
+  let creatingDynamicQr = false;
+  let dynamicQrTitle = "";
+  let dynamicQrStatsEnabled = true;
+  let latestDynamicQrUrl = "";
+  let latestDynamicQrKey = "";
   let mobileSaveMessage = "";
   let showMobileSaveActions = false;
   let showSaveToast = false;
@@ -1201,6 +1208,17 @@
     logoSizePercent = 22;
     logoOpacityPercent = 100;
     centerOverlayMode = "none";
+    isDragging = false;
+    dragStartX = 0;
+    dragStartY = 0;
+    cropStartX = 0;
+    cropStartY = 0;
+    cropImgNaturalW = 0;
+    cropImgNaturalH = 0;
+    cropSize = 0;
+    cropX = 0;
+    cropY = 0;
+    cropZoom = 1.0;
     if (fileInput) fileInput.value = "";
   }
   
@@ -1209,6 +1227,21 @@
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+
+    isDragging = false;
+    dragStartX = 0;
+    dragStartY = 0;
+    cropStartX = 0;
+    cropStartY = 0;
+    cropImgNaturalW = 0;
+    cropImgNaturalH = 0;
+    cropSize = 0;
+    cropX = 0;
+    cropY = 0;
+    cropZoom = 1.0;
+    cropRawSrc = "";
+    showCropModal = false;
+
     logoName = file.name;
     const reader = new FileReader();
     reader.onload = (ev: any) => {
@@ -1362,6 +1395,17 @@
     cropRawSrc = "";
     logoTrimmedWidth = 200;
     logoTrimmedHeight = 200;
+    isDragging = false;
+    dragStartX = 0;
+    dragStartY = 0;
+    cropStartX = 0;
+    cropStartY = 0;
+    cropImgNaturalW = 0;
+    cropImgNaturalH = 0;
+    cropSize = 0;
+    cropX = 0;
+    cropY = 0;
+    cropZoom = 1.0;
   }
 
   function isNativeMobileDevice() {
@@ -3280,6 +3324,72 @@
       }
   }
 
+  function normalizeTargetUrl(value: string) {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+
+    const withProtocol = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(withProtocol);
+      if (!parsed.hostname) return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  async function createDynamicQrFromCurrentInput() {
+    if (creatingDynamicQr) return;
+
+    if (dataType !== "URL") {
+      showSaveToastMessage("Dynamic QR creation requires URL content type.", "error");
+      return;
+    }
+
+    const normalizedTargetUrl = normalizeTargetUrl(buildFinalQrData());
+    if (!normalizedTargetUrl) {
+      showSaveToastMessage("Enter a valid target URL before creating a Dynamic QR.", "error");
+      return;
+    }
+
+    creatingDynamicQr = true;
+    try {
+      const baseUrl = settingsStore.dynamicQrServerBaseUrl;
+      const apiKey = settingsStore.dynamicQrApiKey;
+      const created = await createDynamicQrRecord({
+        title: dynamicQrTitle.trim() || getGeneratedLabel(),
+        targetUrl: normalizedTargetUrl,
+        statsEnabled: dynamicQrStatsEnabled,
+        projectSnapshot: {
+          source: "qr-studio-ultra",
+          dataType,
+          designSnapshot: getStyleTemplateSnapshot()
+        }
+      }, {
+        baseUrl,
+        apiKey
+      });
+
+      const dynamicUrl = created.dynamicUrl?.trim() || "";
+      const dynamicKey = created.shortCode || created.record.slug || created.record.statsKey || created.record.id;
+      latestDynamicQrKey = dynamicKey || "";
+      latestDynamicQrUrl = dynamicUrl;
+
+      if (dynamicUrl) {
+        qrData = dynamicUrl;
+        runGeneration();
+      }
+
+      showSaveToastMessage(dynamicUrl
+        ? "Dynamic QR created and applied to this design."
+        : "Dynamic QR record created on your server.", "success");
+    } catch (error) {
+      showSaveToastMessage("Could not create Dynamic QR: " + getErrorMessage(error), "error");
+    } finally {
+      creatingDynamicQr = false;
+    }
+  }
+
   async function copyText(text: string) {
       try {
           await navigator.clipboard.writeText(text);
@@ -4550,6 +4660,7 @@
 
   $: scannedResultCanOpen = canOpenResult(scannedResult);
 </script>
+<svelte:window on:mouseup={stopDrag} on:touchend={stopDrag} on:touchcancel={stopDrag} />
 
 {#if currentView === 'studio'}
   <main class="mobile-app {scannerOpen ? 'scanner-mode' : ''}">
@@ -4999,9 +5110,6 @@
             <p class="pbess">BY CYPHER SHADOWBOURNE</p>
           </div>
         </div>
-        <button class="settings-nav-btn" on:click={() => currentView = 'settings'} title="Settings">
-          ⚙️
-        </button>
       </header>
     </div>
 
@@ -5009,8 +5117,45 @@
       <div class="left-panel create-column">
         <h2 class="column-title">Create</h2>
         <fieldset class="panel section-card">
+          <legend>1. Dynamic QR Campaigns</legend>
+          <p class="sub-note">Create Dynamic QRs directly from this design. Your record is created on your self-hosted Dynamic QR server.</p>
+          <input
+            type="text"
+            bind:value={dynamicQrTitle}
+            placeholder="Dynamic QR title (optional)"
+            aria-label="Dynamic QR title"
+          />
+          <label class="checkbox-label dynamic-stats-toggle">
+            <input type="checkbox" bind:checked={dynamicQrStatsEnabled} />
+            Enable scan intelligence tracking
+          </label>
+          <div class="row split">
+            <button
+              class="mini-action theme-mini-action"
+              type="button"
+              on:click={createDynamicQrFromCurrentInput}
+              disabled={creatingDynamicQr}
+            >
+              {creatingDynamicQr ? "Creating..." : "Create as Dynamic QR"}
+            </button>
+            <button class="mini-action glass-mini-action" type="button" on:click={() => currentView = 'dynamic-qr'}>
+              Open Dynamic QR Section
+            </button>
+          </div>
+          {#if latestDynamicQrUrl}
+            <div class="dynamic-result-row">
+              <span class="dynamic-result-label">Latest Dynamic URL</span>
+              <button class="mini-action" type="button" on:click={() => copyText(latestDynamicQrUrl)}>Copy URL</button>
+            </div>
+            <p class="sub-note dynamic-url-text">{latestDynamicQrUrl}</p>
+          {:else if latestDynamicQrKey}
+            <p class="sub-note dynamic-url-text">Created key: {latestDynamicQrKey}</p>
+          {/if}
+        </fieldset>
+
+        <fieldset class="panel section-card">
           <div class="panel-header-row" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-            <legend style="margin-bottom: 0;">1. Content Data</legend>
+            <legend style="margin-bottom: 0;">2. Content Data</legend>
             <button class="mini-action theme-mini-action" type="button" on:click={() => showAiMagic = !showAiMagic}>
               ✨ AI Magic
             </button>
@@ -6147,6 +6292,10 @@
 {:else if currentView === 'settings'}
   <main class="mobile-app">
     <Settings onBack={() => currentView = 'studio'} />
+  </main>
+{:else if currentView === 'dynamic-qr'}
+  <main class="mobile-app">
+    <DynamicQrSection onBack={() => currentView = 'studio'} />
   </main>
 {/if}
 
@@ -7901,6 +8050,29 @@
 
   .checkbox-label { display: flex; align-items: center; gap: 12px; font-size: 1rem; margin-bottom: 12px; color: #eee; }
   .checkbox-label input[type="checkbox"] { width: 20px; height: 20px; }
+  .dynamic-stats-toggle {
+    font-size: 0.88rem;
+    margin: 8px 0 10px 0;
+    color: #dbe6f4;
+  }
+  .dynamic-result-row {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dynamic-result-label {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    color: #9bb0c7;
+    letter-spacing: 0;
+    font-weight: 800;
+  }
+  .dynamic-url-text {
+    margin: 6px 0 0;
+    word-break: break-all;
+  }
   
   .upload-btn {
     width: 100%;
@@ -8331,25 +8503,6 @@
     0% { top: 12%; }
     50% { top: calc(100% - 12% - 3px); }
     100% { top: 12%; }
-  }
-
-  .settings-nav-btn {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: white;
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.2s;
-    font-size: 1.1rem;
-  }
-  .settings-nav-btn:hover {
-    background: rgba(255, 255, 255, 0.15);
-    transform: rotate(30deg);
   }
 
   @media (max-width: 520px) {

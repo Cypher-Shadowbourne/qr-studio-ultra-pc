@@ -12,6 +12,7 @@ use qr_code_styling::{
 };
 use rand_core::{OsRng, RngCore};
 use printpdf::{Image as PdfImage, ImageTransform, Mm, PdfDocument, Pt};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Cursor;
 use tauri::Manager;
@@ -1040,6 +1041,57 @@ fn open_external_link(app: tauri::AppHandle, url: String) -> Result<String, Stri
         Ok(_) => Ok("Opened successfully".to_string()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+#[derive(Debug, serde::Serialize)]
+struct DynamicQrProxyResponse {
+    status: u16,
+    body: String,
+}
+
+#[tauri::command]
+async fn dynamic_qr_http_proxy(
+    url: String,
+    method: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    body: Option<String>,
+) -> Result<DynamicQrProxyResponse, String> {
+    let method_value = method.unwrap_or_else(|| "GET".to_string()).to_uppercase();
+    let parsed_method = reqwest::Method::from_bytes(method_value.as_bytes())
+        .map_err(|_| "Invalid proxy HTTP method.".to_string())?;
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("Could not build proxy HTTP client: {e}"))?;
+
+    let mut request = client.request(parsed_method, &url);
+
+    if let Some(header_map) = headers {
+        for (key, value) in header_map {
+            request = request.header(&key, &value);
+        }
+    }
+
+    if let Some(body_value) = body {
+        request = request.body(body_value);
+    }
+
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("Dynamic QR proxy request failed: {e}"))?;
+
+    let status = response.status().as_u16();
+    let response_body = response
+        .text()
+        .await
+        .map_err(|e| format!("Dynamic QR proxy response read failed: {e}"))?;
+
+    Ok(DynamicQrProxyResponse {
+        status,
+        body: response_body,
+    })
 }
 
 fn get_eye_coords(modules: i32) -> Vec<(i32, i32, i32, i32)> {
@@ -4128,7 +4180,8 @@ pub fn run() {
             scan_from_device,
             copy_scanned_image,
             read_scanned_image_data_url,
-            decode_scanned_image_file
+            decode_scanned_image_file,
+            dynamic_qr_http_proxy
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

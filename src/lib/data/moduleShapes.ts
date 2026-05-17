@@ -25,9 +25,7 @@ export const EYE_SHAPES: { id: EyeShape; label: string }[] = [
 export const BACKGROUND_SHAPES: { id: BackgroundShape; label: string }[] = [
   { id: 'square',  label: 'Square' },
   { id: 'circle',  label: 'Round Sticker' },
-  { id: 'rounded', label: 'Rounded Square' },
-  { id: 'diamond', label: 'Diamond' },
-  { id: 'octagon', label: 'Octagon' }
+  { id: 'rounded', label: 'Rounded Square' }
 ];
 
 export const FILL_TYPES: { id: FillType; label: string }[] = [
